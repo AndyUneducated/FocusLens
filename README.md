@@ -16,6 +16,7 @@
 ![Xcode](https://img.shields.io/badge/Xcode-27-1575F9?logo=xcode&logoColor=white)
 ![XcodeGen](https://img.shields.io/badge/XcodeGen-project.yml-F5A623)
 ![Languages](https://img.shields.io/badge/UI-English%20%C2%B7%20%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-0A84FF)
+[![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![Tests](https://github.com/AndyUneducated/FocusLens/actions/workflows/ci.yml/badge.svg)](https://github.com/AndyUneducated/FocusLens/actions/workflows/ci.yml)
 
 <img src="docs/images/overview.png" width="820" alt="FocusLens showing a photo with its information panel">
@@ -333,7 +334,11 @@ docs/                design document, figures, screenshots
 project.yml          XcodeGen project definition
 ```
 
-## Third-party code
+## License
+
+FocusLens is released under the [MIT License](LICENSE).
+
+### Third-party code
 
 [LibRaw](https://www.libraw.org) 0.22.0 is vendored unmodified in `Kit/Sources/CLibRaw/LibRaw` and
 is dual-licensed under LGPL 2.1 and CDDL 1.0; its licence files are kept alongside the source.
