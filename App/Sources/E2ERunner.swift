@@ -1,0 +1,212 @@
+import AppKit
+import FocusLensKit
+import Foundation
+
+/// Drives the real app from a JSON script, for end-to-end tests.
+///
+///     FocusLens --e2e script.json [--e2e-defaults <suite>]
+///
+/// The script is a list of steps executed in order against the live window:
+/// `open`, `wait`, `action`, `set`, `setting`, `resize`, `sleep`, `snapshot`, `state`, `quit`.
+/// `snapshot` writes a PNG of the window and `state` writes a JSON description of what the app
+/// believes it is showing, so a test can assert on both pixels and facts.
+@MainActor
+enum E2ERunner {
+    nonisolated static var scriptPath: String? { argument(after: "--e2e") }
+    nonisolated static var defaultsSuiteName: String? {
+        argument(after: "--e2e-defaults") ?? (scriptPath != nil ? "io.github.andyuneducated.FocusLens.e2e" : nil)
+    }
+
+    nonisolated private static func argument(after flag: String) -> String? {
+        let args = CommandLine.arguments
+        guard let i = args.firstIndex(of: flag), i + 1 < args.count else { return nil }
+        return args[i + 1]
+    }
+
+    static func startIfRequested(model: ViewerModel) {
+        guard let scriptPath else { return }
+        Task { @MainActor in
+            do {
+                try await run(scriptPath: scriptPath, model: model)
+            } catch {
+                FileHandle.standardError.write(Data("E2E failed: \(error)\n".utf8))
+                exit(2)
+            }
+        }
+    }
+
+    struct ScriptError: Error, CustomStringConvertible { let description: String }
+
+    private static func run(scriptPath: String, model: ViewerModel) async throws {
+        let data = try Data(contentsOf: URL(fileURLWithPath: scriptPath))
+        guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let steps = root["steps"] as? [[String: Any]] else { throw ScriptError(description: "script needs a steps array") }
+        try await Task.sleep(for: .milliseconds(300))
+        for (n, step) in steps.enumerated() {
+            if let path = step["open"] as? String {
+                model.open(URL(fileURLWithPath: (path as NSString).expandingTildeInPath))
+            } else if step["wait"] != nil {
+                try await waitUntilSettled(model, step: n)
+            } else if let action = step["action"] as? String {
+                switch action {
+                case "next": model.next()
+                case "previous": model.previous()
+                case "first": model.first()
+                case "last": model.last()
+                case "copy": model.copyCurrent()
+                case "regroup": model.regroup()
+                case "resetLayout": model.settings.resetPanelLayout()
+                default: throw ScriptError(description: "unknown action \(action)")
+                }
+            } else if let values = step["set"] as? [String: Any] {
+                for (key, value) in values {
+                    let on = value as? Bool ?? false
+                    switch key {
+                    case "showFocus": model.showFocus = on
+                    case "showSharpness": model.showSharpness = on
+                    case "showHighlights": model.showHighlights = on
+                    case "showShadows": model.showShadows = on
+                    case "isActualSize": model.isActualSize = on
+                    default: throw ScriptError(description: "unknown flag \(key)")
+                    }
+                }
+            } else if let values = step["setting"] as? [String: Any] {
+                for (key, value) in values {
+                    switch key {
+                    case "panelMode": model.settings.panelMode = PanelMode(rawValue: value as? String ?? "") ?? .docked
+                    case "showPanel": model.settings.showPanel = value as? Bool ?? true
+                    case "showFilmstrip": model.settings.showFilmstrip = value as? Bool ?? true
+                    case "mergePairs": model.settings.mergePairs = value as? Bool ?? true; model.regroup()
+                    case "language": model.settings.language = AppLanguage(rawValue: value as? String ?? "") ?? .system
+                    case "copyDestination": model.settings.copyDestinationPath = (value as? String ?? "") as String
+                    case "collapsed":
+                        model.settings.collapsedSections = Set((value as? [String] ?? []).compactMap(PanelSection.init(rawValue:)))
+                    case "sectionOrder":
+                        let order = (value as? [String] ?? []).compactMap(PanelSection.init(rawValue:))
+                        model.settings.sectionOrder = order + Settings.defaultOrder.filter { !order.contains($0) }
+                    default: throw ScriptError(description: "unknown setting \(key)")
+                    }
+                }
+            } else if let size = step["resize"] as? [Double], size.count == 2, let window = viewerWindow {
+                var frame = window.frame
+                frame.size = CGSize(width: size[0], height: size[1])
+                if let screen = window.screen ?? NSScreen.main {
+                    frame.origin = CGPoint(x: screen.visibleFrame.minX + 40, y: screen.visibleFrame.maxY - frame.height - 40)
+                }
+                window.setFrame(frame, display: true)
+            } else if let seconds = step["sleep"] as? Double {
+                try await Task.sleep(for: .milliseconds(Int(seconds * 1000)))
+            } else if let path = step["snapshot"] as? String {
+                try await Task.sleep(for: .milliseconds(250))
+                try snapshot(to: path)
+            } else if let path = step["state"] as? String {
+                try writeState(model, to: path)
+            } else if step["quit"] != nil {
+                break
+            } else {
+                throw ScriptError(description: "step \(n) not understood: \(step)")
+            }
+        }
+        exit(0)
+    }
+
+    private static var viewerWindow: NSWindow? {
+        NSApp.windows.first { $0.identifier?.rawValue.contains("viewer") == true } ?? NSApp.windows.first { $0.isVisible }
+    }
+
+    private static func waitUntilSettled(_ model: ViewerModel, step: Int) async throws {
+        let deadline = Date().addingTimeInterval(30)
+        while !model.isSettled {
+            if Date() > deadline { throw ScriptError(description: "step \(step): not settled after 30 s") }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        try await Task.sleep(for: .milliseconds(120))
+    }
+
+    private static func snapshot(to path: String) throws {
+        guard let window = viewerWindow, let view = window.contentView?.superview ?? window.contentView else {
+            throw ScriptError(description: "no window to snapshot")
+        }
+        view.layoutSubtreeIfNeeded()
+        guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { throw ScriptError(description: "no bitmap") }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        guard let png = rep.representation(using: .png, properties: [:]) else { throw ScriptError(description: "png failed") }
+        let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try png.write(to: url)
+    }
+
+    private static func findCanvas(_ view: NSView?) -> CanvasView? {
+        guard let view else { return nil }
+        if let canvas = view as? CanvasView { return canvas }
+        for sub in view.subviews { if let hit = findCanvas(sub) { return hit } }
+        return nil
+    }
+
+    private static func writeState(_ model: ViewerModel, to path: String) throws {
+        var s: [String: Any] = [:]
+        s["count"] = model.photos.count
+        s["index"] = model.index
+        s["title"] = model.windowTitle
+        s["files"] = model.current?.allURLs.map(\.lastPathComponent) ?? []
+        s["quality"] = model.imageQuality.rawValue
+        if let image = model.image { s["renditionSize"] = [image.width, image.height] }
+        s["pixelSize"] = [Int(model.imagePixelSize.width), Int(model.imagePixelSize.height)]
+        s["zoomPercent"] = findCanvas(viewerWindow?.contentView)?.zoomPercent ?? -1
+        s["overlays"] = ["focus": model.showFocus, "sharpness": model.showSharpness, "highlights": model.showHighlights,
+                         "shadows": model.showShadows, "actualSize": model.isActualSize]
+        s["settings"] = ["panelMode": model.settings.panelMode.rawValue, "showPanel": model.settings.showPanel,
+                         "showFilmstrip": model.settings.showFilmstrip, "mergePairs": model.settings.mergePairs,
+                         "language": model.settings.language.rawValue,
+                         "sectionOrder": model.settings.sectionOrder.map(\.rawValue),
+                         "collapsed": model.settings.collapsedSections.map(\.rawValue).sorted()]
+        var t: [String: Any] = ["servedFromCache": model.timings.servedFromCache]
+        if let v = model.timings.firstPaint { t["firstPaintMs"] = v }
+        if let v = model.timings.display { t["displayMs"] = v }
+        if let v = model.timings.metadata { t["metadataMs"] = v }
+        if let v = model.timings.analysis { t["analysisMs"] = v }
+        s["timings"] = t
+        if let toast = model.toast { s["toast"] = toast }
+        if let m = model.metadata {
+            var d: [String: Any] = [:]
+            if let c = m.capture.local { d["captureTime"] = Format.dateTime(c) }
+            if let o = m.capture.utcOffsetSeconds { d["utcOffsetSeconds"] = o }
+            d["offsetSource"] = m.capture.offsetSource.rawValue
+            if let v = m.exposure.shutterSeconds { d["shutter"] = Format.shutter(v) }
+            if let v = m.exposure.fNumber { d["aperture"] = Format.aperture(v) }
+            if let v = m.exposure.iso { d["iso"] = v }
+            if let v = m.exposure.focalLength { d["focalLength"] = v }
+            if let v = m.exposure.program { d["program"] = v.dialLetter }
+            if let v = m.exposure.stabilization { d["stabilization"] = v }
+            if let v = m.camera.displayName { d["camera"] = v }
+            if let v = m.camera.lens { d["lens"] = v }
+            if let v = m.image.bitDepth { d["bitDepth"] = v }
+            d["isRAW"] = m.image.isRAW
+            d["hasHDRGainMap"] = m.image.hasHDRGainMap
+            d["sources"] = m.sources
+            if let f = m.focus {
+                var focus: [String: Any] = ["precision": f.precision.rawValue]
+                if let r = f.frame { focus["frame"] = [r.minX, r.minY, r.width, r.height] }
+                if let mode = f.mode { focus["mode"] = mode.rawValue }
+                d["focus"] = focus
+            }
+            if let g = m.gps { d["gps"] = [g.latitude, g.longitude] }
+            s["metadata"] = d
+        }
+        if let c = model.clipping {
+            var clip: [String: Any] = ["highlights": c.highlightFraction, "shadows": c.shadowFraction]
+            if let v = c.sensorHighlightFraction { clip["sensorHighlights"] = v }
+            if let v = c.sensorShadowFraction { clip["sensorShadows"] = v }
+            s["clipping"] = clip
+        }
+        if let map = model.sharpness {
+            var sharp: [String: Any] = ["columns": map.columns, "rows": map.rows]
+            if let d = model.detailAtFocus { sharp["detailAtFocus"] = Double(d) }
+            if let r = map.sharpestRegion() { sharp["sharpestRegion"] = [r.minX, r.minY, r.width, r.height] }
+            s["sharpness"] = sharp
+        }
+        let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try JSONSerialization.data(withJSONObject: s, options: [.prettyPrinted, .sortedKeys]).write(to: url)
+    }
+}

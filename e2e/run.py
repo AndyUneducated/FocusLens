@@ -1,0 +1,295 @@
+#!/usr/bin/env python3
+"""End-to-end tests for FocusLens.
+
+Launches the real app with `--e2e <script>` (see App/Sources/E2ERunner.swift), lets it drive
+itself through a scenario, then asserts on the state files it wrote. Window snapshots land in
+e2e/out/ for visual review.
+
+The scenarios use real camera files, which are private and not in the repository. Point
+FOCUSLENS_SAMPLES at a folder that contains exactly these four files (default: ~/Downloads):
+
+    DSC01502.ARW  DSC01502.HIF   Sony A7R V, RAW + HEIF pair
+    IMG_4460.DNG                 iPhone ProRAW
+    IMG_4536.HEIC                iPhone HEIC
+
+Usage:  python3 e2e/run.py [--app path/to/FocusLens.app] [scenario ...]
+"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OUT = os.path.join(ROOT, "e2e", "out")
+SAMPLES = os.path.expanduser(os.environ.get("FOCUSLENS_SAMPLES", "~/Downloads"))
+NAMES = ["DSC01502.ARW", "DSC01502.HIF", "IMG_4460.DNG", "IMG_4536.HEIC"]
+APP = os.path.join(ROOT, "build", "Build", "Products", "Debug", "FocusLens.app")
+
+failures = []
+checks = 0
+
+
+def check(condition, message):
+    global checks
+    checks += 1
+    if not condition:
+        failures.append(message)
+        print(f"    FAIL  {message}")
+
+
+def close(a, b, tolerance):
+    return abs(a - b) <= tolerance
+
+
+def sample(name):
+    return os.path.join(SAMPLES, name)
+
+
+def folder_fingerprint():
+    """Names, sizes and modification times of everything next to the samples."""
+    entries = []
+    for name in sorted(os.listdir(SAMPLES)):
+        st = os.stat(os.path.join(SAMPLES, name))
+        entries.append((name, st.st_size, st.st_mtime_ns))
+    return entries
+
+
+def run(name, steps, timeout=180):
+    """Runs one scripted session and returns {label: state} for every `state` step."""
+    os.makedirs(OUT, exist_ok=True)
+    states = {}
+    resolved = []
+    for step in steps:
+        step = dict(step)
+        if "snapshot" in step:
+            step["snapshot"] = os.path.join(OUT, f"{name}-{step['snapshot']}.png")
+        if "state" in step:
+            label = step["state"]
+            step["state"] = os.path.join(OUT, f"{name}-{label}.json")
+            states[label] = step["state"]
+        resolved.append(step)
+    script = os.path.join(OUT, f"{name}.script.json")
+    with open(script, "w") as f:
+        json.dump({"steps": resolved}, f, indent=1)
+    binary = os.path.join(APP, "Contents", "MacOS", "FocusLens")
+    started = time.time()
+    proc = subprocess.run([binary, "--e2e", script], cwd=ROOT, capture_output=True, text=True, timeout=timeout)
+    elapsed = time.time() - started
+    if proc.returncode != 0:
+        failures.append(f"{name}: app exited with {proc.returncode}: {proc.stderr.strip()[-400:]}")
+        print(f"    FAIL  app exited with {proc.returncode}: {proc.stderr.strip()[-400:]}")
+        return {}
+    result = {}
+    for label, path in states.items():
+        with open(path) as f:
+            result[label] = json.load(f)
+    print(f"    ran {len(steps)} steps in {elapsed:.1f} s")
+    return result
+
+
+WINDOW = {"resize": [1440, 920]}
+
+
+# --------------------------------------------------------------------------- scenarios
+
+def scenario_browse():
+    """M1: open a photo, walk the folder in one window, pairs merge and split, nothing is written."""
+    before = folder_fingerprint()
+    s = run("browse", [
+        WINDOW,
+        {"open": sample("DSC01502.HIF")}, {"wait": True}, {"state": "first"}, {"snapshot": "first"},
+        {"sleep": 2.0},  # let the neighbours prefetch
+        {"action": "next"}, {"wait": True}, {"state": "second"},
+        {"action": "next"}, {"wait": True}, {"state": "third"}, {"snapshot": "third"},
+        {"action": "next"}, {"wait": True}, {"state": "pastEnd"},
+        {"action": "first"}, {"wait": True}, {"state": "backToFirst"},
+        {"setting": {"mergePairs": False}}, {"wait": True}, {"state": "split"},
+        {"action": "previous"}, {"wait": True}, {"state": "splitPrevious"},
+        {"setting": {"mergePairs": True}}, {"wait": True}, {"state": "remerged"},
+        {"open": sample("DSC01502.ARW")}, {"wait": True}, {"state": "openedRaw"},
+        {"open": SAMPLES}, {"wait": True}, {"state": "openedFolder"},
+    ])
+    if not s:
+        return
+    check(s["first"]["count"] == 3, f"merged folder shows 3 photos, got {s['first']['count']}")
+    check(s["first"]["files"] == ["DSC01502.ARW", "DSC01502.HIF"], "pair is one photo with both files")
+    check(s["first"]["title"] == "DSC01502", "title is the base name")
+    check(s["first"]["quality"] >= 2, "display-quality image is on screen")
+    check(s["first"]["pixelSize"] == [9504, 6336], "true pixel size known")
+    check(s["second"]["files"] == ["IMG_4460.DNG"] and s["second"]["index"] == 1, "next shows the ProRAW")
+    check(s["third"]["files"] == ["IMG_4536.HEIC"] and s["third"]["index"] == 2, "next shows the HEIC")
+    check(s["pastEnd"]["index"] == 2, "next at the end stays on the last photo")
+    check(s["backToFirst"]["index"] == 0, "first() returns to the start")
+    check(s["split"]["count"] == 4, "split mode lists both files of the pair")
+    check(s["split"]["files"] == ["DSC01502.HIF"], "split keeps showing the same file")
+    check(s["splitPrevious"]["files"] == ["DSC01502.ARW"], "the RAW is its own photo when split")
+    check(s["remerged"]["count"] == 3 and len(s["remerged"]["files"]) == 2, "re-merging restores the pair")
+    check(s["openedRaw"]["index"] == 0 and len(s["openedRaw"]["files"]) == 2, "opening the RAW lands on its pair")
+    check(s["openedFolder"]["index"] == 0 and s["openedFolder"]["count"] == 3, "opening a folder shows its first photo")
+    # Speed: a prefetched neighbour appears from memory, with no decode on the way.
+    check(s["second"]["timings"].get("servedFromCache") is True, "neighbour was prefetched")
+    check(s["second"]["timings"].get("firstPaintMs", 999) < 5, "prefetched photo paints immediately")
+    cold = s["first"]["timings"]
+    check(cold.get("firstPaintMs", 9999) < 600, f"cold first paint under 0.6 s, got {cold.get('firstPaintMs')}")
+    check(cold.get("displayMs", 9999) < 1500, f"cold full display under 1.5 s, got {cold.get('displayMs')}")
+    print(f"    cold open: first paint {cold.get('firstPaintMs', 0):.0f} ms, display {cold.get('displayMs', 0):.0f} ms")
+    check(folder_fingerprint() == before, "the photo folder is byte-for-byte untouched (no cache, no sidecars)")
+
+
+def scenario_info():
+    """M2: metadata for all four files, panel modes, collapse, reorder, languages."""
+    s = run("info", [
+        WINDOW,
+        {"open": sample("DSC01502.HIF")}, {"wait": True}, {"state": "sony"}, {"snapshot": "sony-docked"},
+        {"setting": {"panelMode": "floating"}}, {"sleep": 0.4}, {"snapshot": "sony-floating"}, {"state": "floating"},
+        {"setting": {"panelMode": "docked", "collapsed": ["device", "pixels", "color", "file"]}},
+        {"sleep": 0.4}, {"snapshot": "sony-collapsed"}, {"state": "collapsed"},
+        {"setting": {"sectionOrder": ["exposure", "time", "histogram", "focus"]}}, {"sleep": 0.3}, {"state": "reordered"},
+        {"action": "resetLayout"}, {"sleep": 0.3}, {"state": "reset"},
+        {"setting": {"language": "chinese"}}, {"sleep": 0.4}, {"snapshot": "sony-chinese"},
+        {"setting": {"language": "english"}},
+        {"action": "next"}, {"wait": True}, {"state": "proraw"}, {"snapshot": "proraw"},
+        {"action": "next"}, {"wait": True}, {"sleep": 1.0}, {"state": "heic"}, {"snapshot": "heic"},
+        {"setting": {"showPanel": False, "showFilmstrip": False}}, {"sleep": 0.4}, {"snapshot": "heic-clean"},
+        {"setting": {"mergePairs": False}}, {"action": "first"}, {"wait": True}, {"state": "arw"},
+    ])
+    if not s:
+        return
+    m = s["sony"]["metadata"]
+    check(m["captureTime"] == "2026-12-22 22:43:56", "Sony capture time")
+    check(m["utcOffsetSeconds"] == -28800 and m["offsetSource"] == "exif", "Sony time zone")
+    check((m["shutter"], m["aperture"], m["iso"], m["focalLength"]) == ("1/25", "f/5", 400, 24), "Sony exposure")
+    check(m["program"] == "M", "Sony mode dial")
+    check(m["camera"] == "Sony ILCE-7RM5" and "24-70" in m["lens"], "Sony camera and lens")
+    check(m["bitDepth"] == 10 and m["isRAW"] is True, "pair reports 10-bit rendering backed by RAW")
+    check("sony-makernote" in m["sources"], "Sony provider contributed")
+    check(s["floating"]["settings"]["panelMode"] == "floating", "panel can float")
+    check(s["collapsed"]["settings"]["collapsed"] == ["color", "device", "file", "pixels"], "sections collapse")
+    check(s["reordered"]["settings"]["sectionOrder"][:4] == ["exposure", "time", "histogram", "focus"], "sections reorder")
+    check(len(s["reordered"]["settings"]["sectionOrder"]) == 9, "reordering keeps every section")
+    check(s["reset"]["settings"]["sectionOrder"][0] == "time" and s["reset"]["settings"]["collapsed"] == [], "layout resets")
+    p = s["proraw"]["metadata"]
+    check(p["camera"] == "iPhone 17 Pro Max" and p["isRAW"] is True, "ProRAW device")
+    check(p["utcOffsetSeconds"] == -25200, "ProRAW time zone")
+    check(s["proraw"]["pixelSize"] == [8064, 6048], "ProRAW pixels")
+    h = s["heic"]["metadata"]
+    check(h["captureTime"] == "2026-12-28 15:15:32", "HEIC capture time")
+    check((h["shutter"], h["aperture"], h["iso"], h["program"]) == ("1/101", "f/1.78", 100, "P"), "HEIC exposure")
+    check(s["heic"]["pixelSize"] == [4284, 5712], "HEIC is portrait after orientation")
+    check(h["hasHDRGainMap"] is True and "gps" in h, "HEIC gain map and GPS")
+    a = s["arw"]
+    check(a["files"] == ["DSC01502.ARW"], "standalone ARW opens")
+    check(a["metadata"]["utcOffsetSeconds"] == -28800, "ARW time zone read from the TIFF structure")
+    check(a["quality"] >= 2, "standalone RAW decodes")
+
+
+def scenario_focus_copy():
+    """M3: focus overlay geometry, 100 % zoom, and Copy To."""
+    dest = tempfile.mkdtemp(prefix="focuslens-e2e-copy-")
+    before = folder_fingerprint()
+    try:
+        s = run("focus", [
+            WINDOW,
+            {"setting": {"copyDestination": dest}},
+            {"open": sample("DSC01502.HIF")}, {"wait": True}, {"state": "sony"},
+            {"set": {"isActualSize": True}}, {"wait": True}, {"sleep": 0.3}, {"state": "actual"}, {"snapshot": "sony-100"},
+            {"set": {"isActualSize": False}}, {"sleep": 0.3}, {"state": "fit"},
+            {"set": {"showFocus": False}}, {"sleep": 0.2}, {"snapshot": "sony-nofocus"}, {"set": {"showFocus": True}},
+            {"action": "copy"}, {"sleep": 0.3}, {"state": "copied"}, {"snapshot": "sony-copied"},
+            {"action": "copy"}, {"sleep": 0.3},
+            {"action": "last"}, {"wait": True}, {"state": "heic"},
+            {"action": "copy"}, {"sleep": 0.3},
+            {"setting": {"copyDestination": SAMPLES}}, {"action": "copy"}, {"sleep": 0.2}, {"state": "refused"},
+        ])
+        if not s:
+            return
+        f = s["sony"]["metadata"]["focus"]
+        check(f["precision"] == "exact" and f["mode"] == "single", "Sony focus frame is exact")
+        cx, cy = f["frame"][0] + f["frame"][2] / 2, f["frame"][1] + f["frame"][3] / 2
+        check(close(cx, 2405 / 9504, 0.002), f"focus x matches the maker note ({cx:.4f})")
+        check(close(cy, 5781 / 6336, 0.03), f"focus y matches the maker note ({cy:.4f})")
+        check(close(f["frame"][2], 416 / 9504, 0.002), "focus frame width matches")
+        check(s["actual"]["zoomPercent"] == 100, f"100 % zoom shows real pixels, got {s['actual']['zoomPercent']}")
+        check(s["actual"]["quality"] == 3, "100 % zoom loads the full-resolution image")
+        check(max(s["actual"]["renditionSize"]) == 9504, "full resolution rendition on screen")
+        check(s["fit"]["zoomPercent"] < 60, "leaving 100 % returns to fit")
+        h = s["heic"]["metadata"]["focus"]
+        check(h["precision"] == "approximate", "iPhone focus is reported as approximate")
+        check(all(0 <= v <= 1 for v in h["frame"]), "iPhone focus area lies inside the photo")
+        copied = sorted(os.listdir(dest))
+        check(copied == ["DSC01502 2.ARW", "DSC01502 2.HIF", "DSC01502.ARW", "DSC01502.HIF", "IMG_4536.HEIC"],
+              f"copies land in the destination without overwriting: {copied}")
+        for name in ("DSC01502.ARW", "IMG_4536.HEIC"):
+            check(os.path.getsize(os.path.join(dest, name)) == os.path.getsize(sample(name)), f"{name} copied completely")
+        check("toast" in s["copied"], "a confirmation appears after copying")
+        check("toast" in s["refused"], "copying into the source folder is refused with a message")
+        check(folder_fingerprint() == before, "the photo folder is untouched after copying")
+    finally:
+        shutil.rmtree(dest, ignore_errors=True)
+
+
+def scenario_analysis():
+    """M4: sharpness map, highlight and shadow overlays, sensor-level clipping from RAW."""
+    s = run("analysis", [
+        WINDOW,
+        {"open": sample("DSC01502.HIF")}, {"wait": True},
+        {"set": {"showSharpness": True}}, {"wait": True}, {"sleep": 0.3}, {"state": "sharp"}, {"snapshot": "sony-sharpness"},
+        {"set": {"showSharpness": False, "showHighlights": True, "showShadows": True}}, {"wait": True}, {"sleep": 0.3},
+        {"state": "clip"}, {"snapshot": "sony-clipping"},
+        {"set": {"showHighlights": False, "showShadows": False, "showSharpness": True}},
+        {"action": "last"}, {"wait": True}, {"sleep": 0.3}, {"state": "heic"}, {"snapshot": "heic-sharpness"},
+        {"set": {"showSharpness": False, "showHighlights": True, "showShadows": True}},
+        {"action": "previous"}, {"wait": True}, {"sleep": 0.3}, {"state": "proraw"}, {"snapshot": "proraw-clipping"},
+    ], timeout=300)
+    if not s:
+        return
+    sharp = s["sharp"]["sharpness"]
+    check(sharp["columns"] == 9504 // 16 and sharp["rows"] == 6336 // 16, "sharpness map is computed at full resolution")
+    check("detailAtFocus" in sharp, "detail at the focus frame is reported")
+    c = s["clip"]["clipping"]
+    check(0 < c["highlights"] < 0.5 and 0 < c["shadows"] < 0.9, "rendered clipping fractions are plausible")
+    check("sensorHighlights" in c, "RAW-backed photo reports sensor-level clipping")
+    if "sensorHighlights" in c:
+        check(c["sensorHighlights"] <= c["highlights"] + 0.02, "sensor clipping does not exceed rendered clipping by much")
+        print(f"    Sony night shot: rendered highlights {c['highlights']*100:.2f} %, lost on sensor {c['sensorHighlights']*100:.2f} %")
+    check("sensorHighlights" not in s["heic"].get("clipping", {}), "a HEIC without RAW makes no sensor claim")
+    check(s["heic"]["sharpness"]["columns"] == 4284 // 16, "portrait sharpness map follows the orientation")
+
+
+SCENARIOS = {
+    "browse": scenario_browse,
+    "info": scenario_info,
+    "focus": scenario_focus_copy,
+    "analysis": scenario_analysis,
+}
+
+
+def main():
+    global APP
+    args = sys.argv[1:]
+    if "--app" in args:
+        i = args.index("--app")
+        APP = os.path.abspath(args[i + 1])
+        del args[i:i + 2]
+    missing = [n for n in NAMES if not os.path.exists(sample(n))]
+    if missing:
+        print(f"SKIP: sample files missing from {SAMPLES}: {', '.join(missing)}")
+        return 0
+    if not os.path.exists(APP):
+        print(f"App not built at {APP}. Run scripts/build.sh first.")
+        return 2
+    selected = args or list(SCENARIOS)
+    for name in selected:
+        print(f"[{name}] {SCENARIOS[name].__doc__.strip()}")
+        SCENARIOS[name]()
+    print(f"\n{checks - len(failures)} / {checks} checks passed")
+    for f in failures:
+        print(f"  FAILED: {f}")
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

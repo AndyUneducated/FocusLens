@@ -1,0 +1,239 @@
+import FocusLensKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// The main window: photo canvas, information panel (docked or floating), filmstrip, toolbar.
+struct ViewerView: View {
+    @Environment(ViewerModel.self) private var model
+    @State private var dropTargeted = false
+
+    private var settings: Settings { model.settings }
+    private var lang: AppLanguage { settings.language }
+    static let panelWidth: CGFloat = 292
+
+    var body: some View {
+        @Bindable var model = model
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                ZStack(alignment: .topTrailing) {
+                    canvas
+                    if settings.showPanel, settings.panelMode == .floating, model.current != nil {
+                        FloatingPanel()
+                    }
+                    navigationArrows
+                    toastView
+                }
+                if settings.showPanel, settings.panelMode == .docked, model.current != nil {
+                    Divider()
+                    InfoPanel()
+                        .frame(width: Self.panelWidth)
+                        .background(Color(nsColor: NSColor(white: 0.115, alpha: 1)))
+                        .transition(.move(edge: .trailing))
+                }
+            }
+            if settings.showFilmstrip, model.photos.count > 1 {
+                Divider()
+                Filmstrip()
+            }
+        }
+        .background(Color(nsColor: NSColor(white: 0.07, alpha: 1)))
+        .navigationTitle(model.windowTitle)
+        .navigationSubtitle(subtitle)
+        .toolbar { toolbarContent }
+        .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
+            guard let provider = providers.first else { return false }
+            _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                if let url { Task { @MainActor in model.open(url) } }
+            }
+            return true
+        }
+        .overlay {
+            if dropTargeted { RoundedRectangle(cornerRadius: 10).strokeBorder(Color.accentColor, lineWidth: 3).padding(6) }
+        }
+        .preferredColorScheme(.dark)
+    }
+
+    private var subtitle: String {
+        [model.positionText, model.formatBadge ?? ""].filter { !$0.isEmpty }.joined(separator: "  ·  ")
+    }
+
+    @ViewBuilder
+    private var canvas: some View {
+        if model.current == nil {
+            EmptyState()
+        } else {
+            ImageCanvas(content: canvasContent) { actual in
+                if model.isActualSize != actual { model.isActualSize = actual }
+            }
+            .accessibilityIdentifier("canvas")
+        }
+    }
+
+    private var canvasContent: CanvasContent {
+        var c = CanvasContent(image: model.image, pixelSize: model.imagePixelSize, photoID: model.current?.displayURL)
+        if model.showFocus, let focus = model.metadata?.focus, let frame = focus.frame {
+            c.focusFrame = frame
+            c.focusExact = focus.precision == .exact
+        }
+        if model.showSharpness { c.sharpnessOverlay = model.sharpnessOverlay }
+        if model.showHighlights { c.highlightMask = model.clipping?.highlightMask }
+        if model.showShadows { c.shadowMask = model.clipping?.shadowMask }
+        c.actualSize = model.isActualSize
+        if let frame = model.metadata?.focus?.frame, model.metadata?.focus?.precision == .exact {
+            c.zoomAnchor = CGPoint(x: frame.midX, y: frame.midY)
+        }
+        return c
+    }
+
+    private var navigationArrows: some View {
+        HStack {
+            NavArrow(symbol: "chevron.left", enabled: model.index > 0, help: lang.text(.previous)) { model.previous() }
+            Spacer()
+            NavArrow(symbol: "chevron.right", enabled: model.index + 1 < model.photos.count, help: lang.text(.next)) { model.next() }
+                .padding(.trailing, settings.showPanel && settings.panelMode == .floating ? Self.panelWidth + 18 : 0)
+        }
+        .padding(.horizontal, 12)
+        .frame(maxHeight: .infinity)
+        .opacity(model.photos.count > 1 ? 1 : 0)
+        .allowsHitTesting(model.photos.count > 1)
+    }
+
+    @ViewBuilder
+    private var toastView: some View {
+        if let toast = model.toast {
+            Text(toast)
+                .font(.system(size: 13, weight: .medium))
+                .padding(.horizontal, 14).padding(.vertical, 9)
+                .background(.regularMaterial, in: Capsule())
+                .overlay(Capsule().strokeBorder(.white.opacity(0.12)))
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                .padding(.bottom, 18)
+                .transition(.opacity.combined(with: .move(edge: .bottom)))
+                .accessibilityIdentifier("toast")
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var toolbarContent: some ToolbarContent {
+        @Bindable var model = model
+        @Bindable var settings = model.settings
+        ToolbarItemGroup(placement: .navigation) {
+            Button { model.previous() } label: { Label(lang.text(.previous), systemImage: "chevron.left") }
+                .disabled(model.index == 0).help(lang.text(.previous))
+            Button { model.next() } label: { Label(lang.text(.next), systemImage: "chevron.right") }
+                .disabled(model.index + 1 >= model.photos.count).help(lang.text(.next))
+        }
+        ToolbarItemGroup(placement: .principal) {
+            OverlayToggle(isOn: $model.showFocus, title: lang.text(.focusPoint), symbol: "viewfinder", key: "F")
+            OverlayToggle(isOn: $model.showSharpness, title: lang.text(.sharpness), symbol: "wand.and.rays", key: "S",
+                          busy: model.isAnalysingSharpness)
+            OverlayToggle(isOn: $model.showHighlights, title: lang.text(.highlights), symbol: "sun.max", key: "H")
+            OverlayToggle(isOn: $model.showShadows, title: lang.text(.shadows), symbol: "moon", key: "D")
+            OverlayToggle(isOn: $model.isActualSize, title: lang.text(.actualSize), symbol: "plus.magnifyingglass", key: "Z")
+        }
+        ToolbarItemGroup(placement: .primaryAction) {
+            Button { model.copyCurrent() } label: { Label(lang.text(.copyTo), systemImage: "square.on.square") }
+                .labelStyle(.titleAndIcon)
+                .help("\(lang.text(.copyTo)) \(settings.copyDestination.lastPathComponent)  (⌘D)")
+                .disabled(model.current == nil)
+            Toggle(isOn: $settings.showPanel) { Label(lang.text(.info), systemImage: "sidebar.right") }
+                .help("\(lang.text(.toggleInfo))  (⌘I)")
+            SettingsLink { Label(lang.text(.settings), systemImage: "gearshape") }
+                .help(lang.text(.settings))
+        }
+    }
+}
+
+private struct OverlayToggle: View {
+    @Binding var isOn: Bool
+    let title: String
+    let symbol: String
+    let key: String
+    var busy = false
+
+    var body: some View {
+        Toggle(isOn: $isOn) {
+            Label {
+                Text(title)
+            } icon: {
+                if busy { ProgressView().controlSize(.small) } else { Image(systemName: symbol) }
+            }
+        }
+        .labelStyle(.titleAndIcon)
+        .help("\(title)  (\(key))")
+    }
+}
+
+private struct NavArrow: View {
+    let symbol: String
+    let enabled: Bool
+    let help: String
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 15, weight: .semibold))
+                .frame(width: 34, height: 34)
+                .background(.ultraThinMaterial, in: Circle())
+                .overlay(Circle().strokeBorder(.white.opacity(0.14)))
+        }
+        .buttonStyle(.plain)
+        .opacity(enabled ? (hovering ? 1 : 0.55) : 0.15)
+        .disabled(!enabled)
+        .onHover { hovering = $0 }
+        .help(help)
+    }
+}
+
+/// The information panel floating over the photo. Drag the grabber to move it.
+private struct FloatingPanel: View {
+    @Environment(ViewerModel.self) private var model
+    @GestureState private var drag: CGSize = .zero
+
+    var body: some View {
+        let stored = model.settings.floatingPanelOffset
+        VStack(spacing: 0) {
+            Capsule().fill(.secondary.opacity(0.6)).frame(width: 36, height: 4)
+                .padding(.top, 7).padding(.bottom, 1)
+                .frame(maxWidth: .infinity)
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(coordinateSpace: .global)
+                        .updating($drag) { value, state, _ in state = value.translation }
+                        .onEnded { value in
+                            model.settings.floatingPanelOffset = CGSize(
+                                width: min(0, stored.width + value.translation.width),
+                                height: max(0, stored.height + value.translation.height)
+                            )
+                        }
+                )
+            InfoPanel()
+        }
+        .frame(width: ViewerView.panelWidth)
+        .frame(maxHeight: 640)
+        .fixedSize(horizontal: false, vertical: false)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(.white.opacity(0.14)))
+        .shadow(color: .black.opacity(0.35), radius: 18, y: 6)
+        .padding(12)
+        .offset(x: min(0, stored.width + drag.width), y: max(0, stored.height + drag.height))
+        .accessibilityIdentifier("floatingPanel")
+    }
+}
+
+private struct EmptyState: View {
+    @Environment(ViewerModel.self) private var model
+
+    var body: some View {
+        let lang = model.settings.language
+        VStack(spacing: 14) {
+            Image(systemName: "camera.aperture").font(.system(size: 54, weight: .thin)).foregroundStyle(.secondary)
+            Text(lang.text(.emptyTitle)).font(.system(size: 20, weight: .semibold))
+            Text(lang.text(.emptyHint)).font(.system(size: 13)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+            Button(lang.text(.openFile)) { model.showOpenPanel() }.controlSize(.large).keyboardShortcut(.defaultAction)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}

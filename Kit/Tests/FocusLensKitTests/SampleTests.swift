@@ -1,0 +1,120 @@
+import CoreGraphics
+import XCTest
+@testable import FocusLensKit
+
+/// End-to-end checks against real camera files.
+///
+/// The files are private photos and are not part of the repository. Point `FOCUSLENS_SAMPLES` at
+/// a folder that holds them (default: ~/Downloads); every test skips when its file is missing.
+final class SampleTests: XCTestCase {
+    static var folder: URL {
+        if let custom = ProcessInfo.processInfo.environment["FOCUSLENS_SAMPLES"] { return URL(fileURLWithPath: custom) }
+        return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads")
+    }
+
+    func sample(_ name: String) throws -> URL {
+        let url = Self.folder.appendingPathComponent(name)
+        try XCTSkipUnless(FileManager.default.fileExists(atPath: url.path), "sample \(name) not present")
+        return url
+    }
+
+    func testSonyARW() throws {
+        let m = MetadataRegistry.standard.read(try sample("DSC01502.ARW"))
+        XCTAssertEqual(m.camera.displayName, "Sony ILCE-7RM5")
+        XCTAssertEqual(m.exposure.shutterSeconds!, 0.04, accuracy: 1e-6)
+        XCTAssertEqual(m.exposure.fNumber, 5)
+        XCTAssertEqual(m.exposure.iso, 400)
+        XCTAssertEqual(m.exposure.focalLength, 24)
+        XCTAssertEqual(m.exposure.program, .manual)
+        XCTAssertEqual(m.image.pixelWidth, 9504)
+        XCTAssertEqual(m.image.pixelHeight, 6336)
+        XCTAssertTrue(m.image.isRAW)
+        XCTAssertEqual(m.capture.local?.hour, 22)
+        XCTAssertEqual(m.capture.utcOffsetSeconds, -28800, "read from the TIFF structure; ImageIO omits it")
+        let focus = try XCTUnwrap(m.focus)
+        XCTAssertEqual(focus.precision, .exact)
+        XCTAssertEqual(focus.mode, .single)
+        let frame = try XCTUnwrap(focus.frame)
+        XCTAssertEqual(frame.midX, 2405.0 / 9504, accuracy: 0.001)
+        XCTAssertEqual(frame.midY, 5781.0 / 6336, accuracy: 0.03, "frame is clamped at the bottom edge")
+        XCTAssertNil(m.gps)
+    }
+
+    func testSonyHIFReadsMakerNoteInsideHEIF() throws {
+        let m = MetadataRegistry.standard.read(try sample("DSC01502.HIF"))
+        XCTAssertEqual(m.image.bitDepth, 10)
+        XCTAssertEqual(m.capture.utcOffsetSeconds, -28800)
+        XCTAssertEqual(m.focus?.precision, .exact)
+        XCTAssertEqual(try XCTUnwrap(m.focus?.frame).midX, 2405.0 / 9504, accuracy: 0.001)
+    }
+
+    func testIPhoneHEIC() throws {
+        let m = MetadataRegistry.standard.read(try sample("IMG_4536.HEIC"))
+        XCTAssertEqual(m.camera.model, "iPhone 17 Pro Max")
+        XCTAssertEqual(m.image.orientation, 6)
+        XCTAssertEqual(m.image.pixelWidth, 4284, "portrait once the orientation is applied")
+        XCTAssertEqual(m.image.pixelHeight, 5712)
+        XCTAssertEqual(m.exposure.program, .program)
+        XCTAssertEqual(m.capture.utcOffsetSeconds, -28800)
+        XCTAssertTrue(m.image.hasHDRGainMap)
+        XCTAssertEqual(m.focus?.precision, .approximate)
+        let frame = try XCTUnwrap(m.focus?.frame)
+        XCTAssertTrue(CGRect(x: 0, y: 0, width: 1, height: 1).contains(frame))
+        XCTAssertNotNil(m.gps)
+    }
+
+    func testIPhoneProRAWHasTimeZone() throws {
+        let m = MetadataRegistry.standard.read(try sample("IMG_4460.DNG"))
+        XCTAssertTrue(m.image.isRAW)
+        XCTAssertEqual(m.image.pixelWidth, 8064)
+        // ImageIO drops the offset tag for DNG; the TIFF walk recovers it, and the GPS clock agrees.
+        XCTAssertEqual(m.capture.offsetSource, .exif)
+        XCTAssertEqual(m.capture.utcOffsetSeconds, -25200)
+        let gpsOnly = MetadataRegistry(providers: [ImageIOProvider()]).read(try sample("IMG_4460.DNG"))
+        XCTAssertEqual(gpsOnly.capture.offsetSource, .gps)
+        XCTAssertEqual(gpsOnly.capture.utcOffsetSeconds, -25200)
+    }
+
+    func testPairMergesIntoOnePhoto() throws {
+        let hif = try sample("DSC01502.HIF"), raw = try sample("DSC01502.ARW")
+        let m = MetadataRegistry.standard.read(PhotoItem(displayURL: hif, rawCompanionURL: raw))
+        XCTAssertTrue(m.image.isRAW)
+        XCTAssertEqual(m.files.map(\.format), ["ARW", "HIF"])
+        XCTAssertEqual(m.image.bitDepth, 10)
+    }
+
+    func testDecodingAndAnalysisOnRealFile() throws {
+        let url = try sample("DSC01502.HIF")
+        XCTAssertNotNil(ImageLoader.embeddedPreview(of: url))
+        let image = try XCTUnwrap(ImageLoader.image(of: url, maxPixel: 2048))
+        XCTAssertEqual(max(image.width, image.height), 2048)
+        let buffer = try XCTUnwrap(RGBA8Buffer(image: image, maxPixel: 1024))
+        let histogram = Histogram(buffer: buffer)
+        XCTAssertEqual(histogram.luma.reduce(0, +), buffer.width * buffer.height)
+        let clipping = ClippingAnalyzer.analyze(buffer)
+        XCTAssertLessThanOrEqual(clipping.highlightFraction + clipping.shadowFraction, 1)
+        let map = SharpnessAnalyzer.analyze(try XCTUnwrap(Gray8Buffer(image: image)))
+        XCTAssertGreaterThan(map.values.max() ?? 0, 0.5)
+    }
+
+    /// The core promise: looking at photos changes nothing on disk.
+    func testReadingLeavesTheFolderUntouched() throws {
+        let names = ["DSC01502.ARW", "DSC01502.HIF", "IMG_4536.HEIC", "IMG_4460.DNG"]
+        let urls = try names.map(sample)
+        func snapshot() throws -> [String] {
+            try FileManager.default.contentsOfDirectory(atPath: Self.folder.path).sorted()
+        }
+        func stamps() throws -> [Date?] {
+            try urls.map { try $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate }
+        }
+        let before = try snapshot(), stampsBefore = try stamps()
+        for url in urls {
+            _ = MetadataRegistry.standard.read(url)
+            _ = ImageLoader.thumbnail(of: url, maxPixel: 256)
+            _ = ImageLoader.embeddedPreview(of: url)
+        }
+        _ = PhotoLibrary.photos(inFolderOf: urls[0], mergePairs: true)
+        XCTAssertEqual(try snapshot(), before, "no file may appear or disappear next to the photos")
+        XCTAssertEqual(try stamps(), stampsBefore)
+    }
+}

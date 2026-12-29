@@ -1,0 +1,101 @@
+import Foundation
+import Observation
+
+/// The sections of the information panel. The raw value is what gets persisted.
+enum PanelSection: String, CaseIterable, Identifiable, Codable {
+    case time, exposure, focus, histogram, device, pixels, color, file, location
+    var id: String { rawValue }
+}
+
+enum PanelMode: String, CaseIterable, Identifiable {
+    case docked, floating
+    var id: String { rawValue }
+}
+
+enum AppLanguage: String, CaseIterable, Identifiable {
+    case system, english, chinese
+    var id: String { rawValue }
+
+    /// The language strings are actually shown in.
+    var resolved: AppLanguage {
+        guard self == .system else { return self }
+        let preferred = Locale.preferredLanguages.first ?? "en"
+        return preferred.hasPrefix("zh") ? .chinese : .english
+    }
+}
+
+/// User preferences, persisted in the app's own defaults domain (never next to the photos).
+@Observable
+final class Settings {
+    private let defaults: UserDefaults
+
+    var panelMode: PanelMode { didSet { defaults.set(panelMode.rawValue, forKey: "panelMode") } }
+    var showPanel: Bool { didSet { defaults.set(showPanel, forKey: "showPanel") } }
+    var showFilmstrip: Bool { didSet { defaults.set(showFilmstrip, forKey: "showFilmstrip") } }
+    var mergePairs: Bool { didSet { defaults.set(mergePairs, forKey: "mergePairs") } }
+    var language: AppLanguage { didSet { defaults.set(language.rawValue, forKey: "language") } }
+    var copyDestinationPath: String { didSet { defaults.set(copyDestinationPath, forKey: "copyDestination") } }
+    var sectionOrder: [PanelSection] { didSet { defaults.set(sectionOrder.map(\.rawValue), forKey: "sectionOrder") } }
+    var collapsedSections: Set<PanelSection> {
+        didSet { defaults.set(collapsedSections.map(\.rawValue).sorted(), forKey: "collapsedSections") }
+    }
+    var floatingPanelOffset: CGSize {
+        didSet { defaults.set([floatingPanelOffset.width, floatingPanelOffset.height], forKey: "floatingPanelOffset") }
+    }
+
+    static let defaultOrder: [PanelSection] = [.time, .exposure, .focus, .histogram, .device, .pixels, .color, .file, .location]
+    static let defaultCollapsed: Set<PanelSection> = []
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        panelMode = PanelMode(rawValue: defaults.string(forKey: "panelMode") ?? "") ?? .docked
+        showPanel = defaults.object(forKey: "showPanel") as? Bool ?? true
+        showFilmstrip = defaults.object(forKey: "showFilmstrip") as? Bool ?? true
+        mergePairs = defaults.object(forKey: "mergePairs") as? Bool ?? true
+        language = AppLanguage(rawValue: defaults.string(forKey: "language") ?? "") ?? .system
+        copyDestinationPath = defaults.string(forKey: "copyDestination")
+            ?? FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask).first?.path
+            ?? NSHomeDirectory() + "/Desktop"
+        let stored = (defaults.stringArray(forKey: "sectionOrder") ?? []).compactMap(PanelSection.init(rawValue:))
+        // Keep the saved order, and append sections added in later versions.
+        var order = stored
+        for section in Settings.defaultOrder where !order.contains(section) { order.append(section) }
+        sectionOrder = order
+        if let collapsed = defaults.stringArray(forKey: "collapsedSections") {
+            collapsedSections = Set(collapsed.compactMap(PanelSection.init(rawValue:)))
+        } else {
+            collapsedSections = Settings.defaultCollapsed
+        }
+        if let o = defaults.array(forKey: "floatingPanelOffset") as? [Double], o.count == 2 {
+            floatingPanelOffset = CGSize(width: o[0], height: o[1])
+        } else {
+            floatingPanelOffset = .zero
+        }
+    }
+
+    var copyDestination: URL { URL(fileURLWithPath: copyDestinationPath, isDirectory: true) }
+
+    func resetPanelLayout() {
+        sectionOrder = Settings.defaultOrder
+        collapsedSections = Settings.defaultCollapsed
+        floatingPanelOffset = .zero
+    }
+
+    func move(_ section: PanelSection, before target: PanelSection) {
+        guard section != target, let from = sectionOrder.firstIndex(of: section) else { return }
+        var order = sectionOrder
+        order.remove(at: from)
+        let to = order.firstIndex(of: target) ?? order.endIndex
+        order.insert(section, at: to)
+        sectionOrder = order
+    }
+
+    func move(_ section: PanelSection, after target: PanelSection) {
+        guard section != target, let from = sectionOrder.firstIndex(of: section) else { return }
+        var order = sectionOrder
+        order.remove(at: from)
+        let to = (order.firstIndex(of: target) ?? order.endIndex - 1) + 1
+        order.insert(section, at: min(to, order.endIndex))
+        sectionOrder = order
+    }
+}

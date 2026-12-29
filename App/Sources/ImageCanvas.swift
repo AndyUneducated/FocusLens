@@ -1,0 +1,302 @@
+import AppKit
+import FocusLensKit
+import QuartzCore
+import SwiftUI
+
+/// What the canvas draws. A plain value, so SwiftUI can diff it cheaply.
+struct CanvasContent {
+    var image: CGImage?
+    /// True pixel size of the photo (the image on screen may be a smaller rendition).
+    var pixelSize: CGSize
+    var photoID: URL?
+    var focusFrame: CGRect?
+    var focusExact = true
+    var sharpnessOverlay: CGImage?
+    var highlightMask: CGImage?
+    var shadowMask: CGImage?
+    var actualSize = false
+    /// Where 100 % zoom should land when it is switched on from the toolbar: the focus point.
+    var zoomAnchor: CGPoint?
+}
+
+/// The photo surface: a layer-backed view with pinch / scroll / drag navigation.
+struct ImageCanvas: NSViewRepresentable {
+    var content: CanvasContent
+    var onActualSizeChange: (Bool) -> Void
+
+    func makeNSView(context: Context) -> CanvasView {
+        let view = CanvasView()
+        view.onActualSizeChange = onActualSizeChange
+        return view
+    }
+
+    func updateNSView(_ view: CanvasView, context: Context) {
+        view.onActualSizeChange = onActualSizeChange
+        view.apply(content)
+    }
+}
+
+final class CanvasView: NSView {
+    var onActualSizeChange: ((Bool) -> Void)?
+
+    private let contentLayer = CALayer()
+    private let imageLayer = CALayer()
+    private let sharpnessLayer = CALayer()
+    private let highlightLayer = CALayer()
+    private let shadowLayer = CALayer()
+    private let focusLayer = CAShapeLayer()
+    private let focusShadowLayer = CAShapeLayer()
+
+    private var content = CanvasContent(pixelSize: .zero)
+    /// Screen points per photo pixel. `nil` means "fit the window".
+    private var scale: CGFloat?
+    /// Photo point (normalised 0...1, top-left origin) shown at the view centre when zoomed.
+    private var center = CGPoint(x: 0.5, y: 0.5)
+    private var dragStart: (point: CGPoint, center: CGPoint)?
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        layer?.backgroundColor = NSColor(white: 0.07, alpha: 1).cgColor
+        layer?.masksToBounds = true
+        contentLayer.anchorPoint = .zero
+        layer?.addSublayer(contentLayer)
+        for sub in [imageLayer, shadowLayer, highlightLayer, sharpnessLayer] {
+            sub.anchorPoint = .zero
+            sub.contentsGravity = .resize
+            contentLayer.addSublayer(sub)
+        }
+        // Analysis masks are low-resolution maps; nearest-neighbour keeps their edges honest,
+        // while the sharpness map reads better smoothed.
+        highlightLayer.magnificationFilter = .nearest
+        shadowLayer.magnificationFilter = .nearest
+        sharpnessLayer.magnificationFilter = .linear
+        focusShadowLayer.fillColor = nil
+        focusShadowLayer.strokeColor = NSColor.black.withAlphaComponent(0.55).cgColor
+        focusLayer.fillColor = nil
+        focusLayer.strokeColor = NSColor(red: 0.30, green: 0.95, blue: 0.60, alpha: 1).cgColor
+        layer?.addSublayer(focusShadowLayer)
+        layer?.addSublayer(focusLayer)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override var isFlipped: Bool { true }
+    override var acceptsFirstResponder: Bool { true }
+    override var mouseDownCanMoveWindow: Bool { false }
+
+    override func layout() {
+        super.layout()
+        relayout(animated: false)
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        relayout(animated: false)
+    }
+
+    // MARK: Content
+
+    func apply(_ new: CanvasContent) {
+        let photoChanged = new.photoID != content.photoID
+        let wasActual = content.actualSize
+        content = new
+        if photoChanged {
+            scale = nil
+            center = CGPoint(x: 0.5, y: 0.5)
+        }
+        if new.actualSize != wasActual || photoChanged {
+            if new.actualSize, scale == nil || abs((scale ?? 0) - actualScale) > 0.0001 {
+                // Jump straight to the focus point: that is what 100 % is for.
+                if scale == nil, let anchor = new.zoomAnchor { center = anchor }
+                scale = actualScale
+            } else if !new.actualSize, !photoChanged, isAtActualSize {
+                scale = nil
+                center = CGPoint(x: 0.5, y: 0.5)
+            }
+        }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        imageLayer.contents = new.image
+        sharpnessLayer.contents = new.sharpnessOverlay
+        sharpnessLayer.isHidden = new.sharpnessOverlay == nil
+        highlightLayer.contents = new.highlightMask
+        highlightLayer.isHidden = new.highlightMask == nil
+        shadowLayer.contents = new.shadowMask
+        shadowLayer.isHidden = new.shadowMask == nil
+        CATransaction.commit()
+        relayout(animated: false)
+    }
+
+    // MARK: Geometry
+
+    /// Size of the photo in pixels; falls back to the rendition on screen until metadata arrives.
+    private var photoSize: CGSize {
+        if content.pixelSize.width > 0, content.pixelSize.height > 0 { return content.pixelSize }
+        if let image = content.image { return CGSize(width: image.width, height: image.height) }
+        return .zero
+    }
+
+    private var backingScale: CGFloat { window?.backingScaleFactor ?? 2 }
+    /// Points per photo pixel at 100 % (one photo pixel on one device pixel).
+    private var actualScale: CGFloat { 1 / backingScale }
+
+    private var fitScale: CGFloat {
+        let size = photoSize
+        guard size.width > 0, size.height > 0, bounds.width > 0, bounds.height > 0 else { return 1 }
+        return min(bounds.width / size.width, bounds.height / size.height)
+    }
+
+    private var effectiveScale: CGFloat { scale ?? fitScale }
+    private var isAtActualSize: Bool { scale.map { abs($0 - actualScale) < 0.0001 } ?? false }
+
+    private var contentRect: CGRect {
+        let size = photoSize
+        let s = effectiveScale
+        let w = size.width * s, h = size.height * s
+        var x = bounds.midX - center.x * w
+        var y = bounds.midY - center.y * h
+        // Keep the photo centred on an axis where it is smaller than the window, and never let
+        // it drift so far that empty space opens on an axis where it is larger.
+        if w <= bounds.width { x = (bounds.width - w) / 2 } else { x = min(0, max(bounds.width - w, x)) }
+        if h <= bounds.height { y = (bounds.height - h) / 2 } else { y = min(0, max(bounds.height - h, y)) }
+        return CGRect(x: x, y: y, width: w, height: h)
+    }
+
+    private func relayout(animated: Bool) {
+        guard photoSize.width > 0 else {
+            focusLayer.path = nil
+            focusShadowLayer.path = nil
+            return
+        }
+        let rect = contentRect
+        // Normalise the centre so later gestures start from what is actually on screen.
+        if rect.width > 0, rect.height > 0 {
+            center = CGPoint(x: (bounds.midX - rect.minX) / rect.width, y: (bounds.midY - rect.minY) / rect.height)
+        }
+        CATransaction.begin()
+        CATransaction.setDisableActions(!animated)
+        CATransaction.setAnimationDuration(0.18)
+        contentLayer.frame = rect
+        let local = CGRect(origin: .zero, size: rect.size)
+        for sub in [imageLayer, sharpnessLayer, highlightLayer, shadowLayer] { sub.frame = local }
+        // Past 100 % show real pixels, not a smoothed guess.
+        let rendition = content.image.map { CGFloat($0.width) } ?? 1
+        let magnifying = rect.width * backingScale > rendition * 1.01
+        imageLayer.magnificationFilter = magnifying && effectiveScale > actualScale * 1.5 ? .nearest : .linear
+        imageLayer.minificationFilter = .trilinear
+        layoutFocus(in: rect)
+        CATransaction.commit()
+    }
+
+    private func layoutFocus(in rect: CGRect) {
+        guard let frame = content.focusFrame else {
+            focusLayer.path = nil
+            focusShadowLayer.path = nil
+            return
+        }
+        var box = CGRect(x: rect.minX + frame.minX * rect.width, y: rect.minY + frame.minY * rect.height,
+                         width: frame.width * rect.width, height: frame.height * rect.height)
+        // A tiny frame would vanish at fit size; keep it findable.
+        if box.width < 14 { box = box.insetBy(dx: (box.width - 14) / 2, dy: 0) }
+        if box.height < 14 { box = box.insetBy(dx: 0, dy: (box.height - 14) / 2) }
+        let path = CGMutablePath()
+        if content.focusExact {
+            // Corner brackets, like a camera's focus frame.
+            let arm = max(5, min(box.width, box.height) * 0.28)
+            for (corner, dx, dy) in [(CGPoint(x: box.minX, y: box.minY), 1.0, 1.0), (CGPoint(x: box.maxX, y: box.minY), -1.0, 1.0),
+                                     (CGPoint(x: box.minX, y: box.maxY), 1.0, -1.0), (CGPoint(x: box.maxX, y: box.maxY), -1.0, -1.0)] {
+                path.move(to: CGPoint(x: corner.x + dx * arm, y: corner.y))
+                path.addLine(to: corner)
+                path.addLine(to: CGPoint(x: corner.x, y: corner.y + dy * arm))
+            }
+            focusLayer.lineDashPattern = nil
+        } else {
+            path.addRoundedRect(in: box, cornerWidth: 6, cornerHeight: 6)
+            focusLayer.lineDashPattern = [7, 5]
+        }
+        focusLayer.frame = bounds
+        focusShadowLayer.frame = bounds
+        focusLayer.path = path
+        focusLayer.lineWidth = 2
+        focusLayer.lineCap = .round
+        focusLayer.lineJoin = .round
+        focusShadowLayer.path = path
+        focusShadowLayer.lineWidth = 4.5
+        focusShadowLayer.lineCap = .round
+        focusShadowLayer.lineDashPattern = focusLayer.lineDashPattern
+    }
+
+    // MARK: Zooming
+
+    /// Changes the zoom so that the photo point under `anchor` (view coordinates) stays put.
+    private func zoom(to newScale: CGFloat?, anchor: CGPoint, animated: Bool) {
+        let before = contentRect
+        guard before.width > 0 else { return }
+        let photoPoint = CGPoint(x: (anchor.x - before.minX) / before.width, y: (anchor.y - before.minY) / before.height)
+        let minScale = fitScale, maxScale = max(actualScale * 8, fitScale)
+        if let s = newScale {
+            let clamped = min(max(s, minScale), maxScale)
+            scale = clamped <= minScale * 1.001 ? nil : clamped
+        } else {
+            scale = nil
+        }
+        let s = effectiveScale
+        let w = photoSize.width * s, h = photoSize.height * s
+        // Solve for the centre that puts `photoPoint` back under the anchor.
+        center = CGPoint(x: photoPoint.x + (bounds.midX - anchor.x) / w, y: photoPoint.y + (bounds.midY - anchor.y) / h)
+        relayout(animated: animated)
+        let nowActual = isAtActualSize
+        if nowActual != content.actualSize {
+            content.actualSize = nowActual
+            onActualSizeChange?(nowActual)
+        }
+    }
+
+    override func magnify(with event: NSEvent) {
+        zoom(to: effectiveScale * (1 + event.magnification), anchor: convert(event.locationInWindow, from: nil), animated: false)
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        if event.modifierFlags.contains(.command) || event.modifierFlags.contains(.option) {
+            let factor = pow(1.0025, event.scrollingDeltaY * (event.hasPreciseScrollingDeltas ? 1 : 8))
+            zoom(to: effectiveScale * factor, anchor: convert(event.locationInWindow, from: nil), animated: false)
+            return
+        }
+        guard scale != nil else { return }
+        let rect = contentRect
+        let k: CGFloat = event.hasPreciseScrollingDeltas ? 1 : 10
+        center.x -= event.scrollingDeltaX * k / rect.width
+        center.y -= event.scrollingDeltaY * k / rect.height
+        relayout(animated: false)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(self)
+        if event.clickCount == 2 {
+            let point = convert(event.locationInWindow, from: nil)
+            zoom(to: scale == nil ? actualScale : nil, anchor: scale == nil ? point : CGPoint(x: bounds.midX, y: bounds.midY), animated: true)
+            return
+        }
+        dragStart = (convert(event.locationInWindow, from: nil), center)
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard scale != nil, let start = dragStart else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        let rect = contentRect
+        center = CGPoint(x: start.center.x - (point.x - start.point.x) / rect.width,
+                         y: start.center.y - (point.y - start.point.y) / rect.height)
+        relayout(animated: false)
+        NSCursor.closedHand.set()
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        dragStart = nil
+        NSCursor.arrow.set()
+    }
+
+    /// Current zoom as a percentage of real pixels, for the toolbar and tests.
+    var zoomPercent: Int { Int((effectiveScale / actualScale * 100).rounded()) }
+}

@@ -1,0 +1,265 @@
+import CoreGraphics
+import XCTest
+@testable import FocusLensKit
+
+final class ExifDateTests: XCTestCase {
+    func testParsesExifDate() {
+        let c = ExifDate.components(from: "2026:12:22 22:43:56")
+        XCTAssertEqual(c?.year, 2026)
+        XCTAssertEqual(c?.month, 12)
+        XCTAssertEqual(c?.day, 22)
+        XCTAssertEqual(c?.hour, 22)
+        XCTAssertEqual(c?.second, 56)
+        XCTAssertNil(ExifDate.components(from: "0000:00:00 00:00:00"))
+        XCTAssertNil(ExifDate.components(from: "garbage"))
+    }
+
+    func testParsesOffsets() {
+        XCTAssertEqual(ExifDate.offsetSeconds(from: "-08:00"), -28800)
+        XCTAssertEqual(ExifDate.offsetSeconds(from: "+05:30"), 19800)
+        XCTAssertNil(ExifDate.offsetSeconds(from: "08:00"))
+        XCTAssertNil(ExifDate.offsetSeconds(from: "+99:00"))
+    }
+
+    func testAbsoluteDateUsesOffset() {
+        var t = CaptureTime()
+        t.local = ExifDate.components(from: "2026:12:22 22:43:56")
+        XCTAssertNil(t.date)
+        t.utcOffsetSeconds = -28800
+        XCTAssertEqual(t.date, ISO8601DateFormatter().date(from: "2026-12-23T06:43:56Z"))
+    }
+}
+
+final class OrientationTests: XCTestCase {
+    func testRotations() {
+        let r = CGRect(x: 0.1, y: 0.2, width: 0.3, height: 0.1)
+        XCTAssertEqual(orientRect(r, exifOrientation: 1), r)
+        let r3 = orientRect(r, exifOrientation: 3)
+        XCTAssertEqual(r3.minX, 0.6, accuracy: 1e-9)
+        XCTAssertEqual(r3.minY, 0.7, accuracy: 1e-9)
+        // Orientation 6: the sensor's left edge becomes the top, its top edge becomes the right.
+        let r6 = orientRect(r, exifOrientation: 6)
+        XCTAssertEqual(r6.minX, 0.7, accuracy: 1e-9)
+        XCTAssertEqual(r6.minY, 0.1, accuracy: 1e-9)
+        XCTAssertEqual(r6.width, 0.1, accuracy: 1e-9)
+        XCTAssertEqual(r6.height, 0.3, accuracy: 1e-9)
+        let r8 = orientRect(r, exifOrientation: 8)
+        XCTAssertEqual(r8.minX, 0.2, accuracy: 1e-9)
+        XCTAssertEqual(r8.minY, 0.6, accuracy: 1e-9)
+    }
+}
+
+final class ExposureTests: XCTestCase {
+    func testSafeShutter() {
+        var e = Exposure()
+        e.focalLength35mm = 24
+        e.shutterSeconds = 1.0 / 25
+        XCTAssertEqual(e.safeShutterSeconds!, 1.0 / 24, accuracy: 1e-9)
+        XCTAssertEqual(e.isShutterBelowSafe, true, "1/25 s at 24 mm sits on the limit")
+        e.shutterSeconds = 1.0 / 200
+        XCTAssertEqual(e.isShutterBelowSafe, false)
+        e.focalLength35mm = nil
+        XCTAssertNil(e.isShutterBelowSafe)
+    }
+
+    func testDialLetters() {
+        XCTAssertEqual(Exposure.Program.manual.dialLetter, "M")
+        XCTAssertEqual(Exposure.Program.aperturePriority.dialLetter, "A")
+        XCTAssertEqual(Exposure.Program.shutterPriority.dialLetter, "S")
+        XCTAssertEqual(Exposure.Program.program.dialLetter, "P")
+    }
+
+    func testCameraDisplayName() {
+        var c = Camera()
+        c.make = "SONY"; c.model = "ILCE-7RM5"
+        XCTAssertEqual(c.displayName, "Sony ILCE-7RM5")
+        c.make = "Apple"; c.model = "iPhone 17 Pro Max"
+        XCTAssertEqual(c.displayName, "iPhone 17 Pro Max")
+        c.make = "Canon"; c.model = "Canon EOS R5"
+        XCTAssertEqual(c.displayName, "Canon EOS R5")
+    }
+}
+
+final class TIFFReaderTests: XCTestCase {
+    /// Builds a little-endian TIFF: IFD0 -> ExifIFD -> MakerNote(Sony IFD with FocusLocation).
+    static func syntheticSonyTIFF(prefix: [UInt8] = []) -> Data {
+        var d = [UInt8]()
+        func u16(_ v: Int) -> [UInt8] { [UInt8(v & 0xFF), UInt8(v >> 8 & 0xFF)] }
+        func u32(_ v: Int) -> [UInt8] { [UInt8(v & 0xFF), UInt8(v >> 8 & 0xFF), UInt8(v >> 16 & 0xFF), UInt8(v >> 24 & 0xFF)] }
+        func entry(_ tag: Int, _ type: Int, _ count: Int, _ value: [UInt8]) -> [UInt8] {
+            u16(tag) + u16(type) + u32(count) + (value + [0, 0, 0, 0]).prefix(4)
+        }
+        d += [0x49, 0x49] + u16(42) + u32(8)
+        // IFD0 @8: 1 entry (ExifIFD pointer -> 26)
+        d += u16(1) + entry(0x8769, 4, 1, u32(26)) + u32(0)
+        // ExifIFD @26: 2 entries: OffsetTimeOriginal (ASCII 7 @ 56), MakerNote (undef, @ 64)
+        d += u16(2) + entry(0x9011, 2, 7, u32(56)) + entry(0x927C, 7, 60, u32(64)) + u32(0)
+        XCTAssertEqual(d.count, 56)
+        d += Array("-08:00".utf8) + [0, 0]
+        // Sony IFD @64: FocusLocation (4 shorts @ 106), FocusFrameSize (6 bytes @ 114), FocusMode
+        d += u16(3)
+        d += entry(0x2027, 3, 4, u32(106))
+        d += entry(0x2037, 7, 6, u32(114))
+        d += entry(0x201B, 1, 1, [3])
+        d += u32(0)
+        XCTAssertEqual(d.count, 106)
+        d += u16(1000) + u16(500) + u16(250) + u16(400)
+        d += u16(100) + u16(50) + [1, 1]
+        d += [UInt8](repeating: 0, count: 16)
+        return Data(prefix + d)
+    }
+
+    func testWalksToMakerNote() throws {
+        let data = Self.syntheticSonyTIFF()
+        let exif = try XCTUnwrap(ExifStructure(data: data))
+        XCTAssertEqual(exif.reader.string(try XCTUnwrap(exif.exif[0x9011])), "-08:00")
+        let note = try XCTUnwrap(exif.makerNote)
+        let tags = exif.reader.ifd(at: note.valueOffset)
+        XCTAssertEqual(exif.reader.uints(try XCTUnwrap(tags[0x2027])), [1000, 500, 250, 400])
+    }
+
+    func testFindsTIFFEmbeddedInHEIFStyleContainer() throws {
+        let prefix: [UInt8] = Array("....ftypheix....".utf8) + [0, 0, 0, 6] + Array("Exif".utf8) + [0, 0]
+        let exif = try XCTUnwrap(ExifStructure(data: Self.syntheticSonyTIFF(prefix: prefix)))
+        XCTAssertNotNil(exif.makerNote)
+    }
+
+    func testTruncatedDataDoesNotCrash() {
+        let full = Self.syntheticSonyTIFF()
+        for cut in stride(from: 0, to: full.count, by: 3) {
+            let exif = ExifStructure(data: full.prefix(cut))
+            if let exif, let note = exif.makerNote { _ = exif.reader.ifd(at: note.valueOffset) }
+        }
+        XCTAssertNil(ExifStructure(data: Data([1, 2, 3])))
+    }
+}
+
+final class PhotoLibraryTests: XCTestCase {
+    func url(_ name: String) -> URL { URL(fileURLWithPath: "/photos/\(name)") }
+
+    func testPairsMergeAndSplit() {
+        let files = ["A.ARW", "A.HIF", "B.HEIC", "C.DNG", "D.ARW", "E.jpg", "E.dng"].map(url)
+        let merged = PhotoLibrary.photos(from: files, mergePairs: true)
+        XCTAssertEqual(merged.map(\.displayURL.lastPathComponent), ["A.HIF", "B.HEIC", "C.DNG", "D.ARW", "E.jpg"])
+        XCTAssertEqual(merged[0].rawCompanionURL?.lastPathComponent, "A.ARW")
+        XCTAssertEqual(merged[4].rawCompanionURL?.lastPathComponent, "E.dng")
+        XCTAssertNil(merged[3].rawCompanionURL)
+        XCTAssertEqual(merged[3].rawURL?.lastPathComponent, "D.ARW")
+        XCTAssertNil(merged[1].rawURL)
+
+        let split = PhotoLibrary.photos(from: files, mergePairs: false)
+        XCTAssertEqual(split.count, 7)
+        XCTAssertTrue(split.allSatisfy { !$0.isPair })
+    }
+
+    func testIndexFindsEitherFileOfAPair() {
+        let items = PhotoLibrary.photos(from: ["A.ARW", "A.HIF", "B.HEIC"].map(url), mergePairs: true)
+        XCTAssertEqual(PhotoLibrary.index(of: url("A.ARW"), in: items), 0)
+        XCTAssertEqual(PhotoLibrary.index(of: url("A.HIF"), in: items), 0)
+        XCTAssertEqual(PhotoLibrary.index(of: url("B.HEIC"), in: items), 1)
+        XCTAssertNil(PhotoLibrary.index(of: url("Z.HEIC"), in: items))
+    }
+
+    func testListsOnlySupportedFilesInNameOrder() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("fl-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        for name in ["IMG_10.HEIC", "IMG_2.HEIC", "notes.txt", ".hidden.jpg", "IMG_1.dng"] {
+            try Data([0]).write(to: dir.appendingPathComponent(name))
+        }
+        try FileManager.default.createDirectory(at: dir.appendingPathComponent("sub.jpg"), withIntermediateDirectories: true)
+        XCTAssertEqual(PhotoLibrary.imageFiles(in: dir).map(\.lastPathComponent), ["IMG_1.dng", "IMG_2.HEIC", "IMG_10.HEIC"])
+    }
+}
+
+final class CopyServiceTests: XCTestCase {
+    func testCopiesPairWithoutOverwriting() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("fl-\(UUID().uuidString)")
+        let src = root.appendingPathComponent("src"), dst = root.appendingPathComponent("dst")
+        try fm.createDirectory(at: src, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+        let raw = src.appendingPathComponent("A.ARW"), hif = src.appendingPathComponent("A.HIF")
+        try Data("raw".utf8).write(to: raw)
+        try Data("hif".utf8).write(to: hif)
+        let photo = PhotoItem(displayURL: hif, rawCompanionURL: raw)
+
+        let first = try CopyService.copy(photo, to: dst)
+        XCTAssertEqual(Set(first.map(\.lastPathComponent)), ["A.ARW", "A.HIF"])
+        // Pretend the user edited the first copy; a second copy must not touch it.
+        try Data("edited".utf8).write(to: dst.appendingPathComponent("A.HIF"))
+        let second = try CopyService.copy(photo, to: dst)
+        XCTAssertEqual(Set(second.map(\.lastPathComponent)), ["A 2.ARW", "A 2.HIF"])
+        XCTAssertEqual(try String(contentsOf: dst.appendingPathComponent("A.HIF"), encoding: .utf8), "edited")
+        XCTAssertEqual(try String(contentsOf: dst.appendingPathComponent("A 2.ARW"), encoding: .utf8), "raw")
+        // Sources are untouched.
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: src.path).sorted(), ["A.ARW", "A.HIF"])
+        XCTAssertEqual(try String(contentsOf: raw, encoding: .utf8), "raw")
+    }
+
+    func testRefusesToCopyIntoTheSourceFolder() throws {
+        let fm = FileManager.default
+        let src = fm.temporaryDirectory.appendingPathComponent("fl-\(UUID().uuidString)")
+        try fm.createDirectory(at: src, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: src) }
+        let file = src.appendingPathComponent("A.HEIC")
+        try Data([1]).write(to: file)
+        XCTAssertThrowsError(try CopyService.copy(PhotoItem(displayURL: file), to: src)) {
+            XCTAssertEqual($0 as? CopyService.CopyError, .destinationIsSourceFolder)
+        }
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: src.path), ["A.HEIC"])
+    }
+}
+
+final class AnalysisTests: XCTestCase {
+    func testHistogramCountsEveryPixel() {
+        var px = [UInt8]()
+        for i in 0..<100 { let v: UInt8 = i < 25 ? 0 : (i < 50 ? 255 : 128); px += [v, v, v, 255] }
+        let h = Histogram(buffer: RGBA8Buffer(width: 10, height: 10, pixels: px))
+        XCTAssertEqual(h.pixelCount, 100)
+        XCTAssertEqual(h.luma[0], 25)
+        XCTAssertEqual(h.luma[255], 25)
+        XCTAssertEqual(h.luma[128], 50)
+        XCTAssertEqual(h.luma.reduce(0, +), 100)
+    }
+
+    func testClippingFractionsAndSensorSplit() {
+        var px = [UInt8]()
+        for i in 0..<100 { let v: UInt8 = i < 10 ? 255 : (i < 30 ? 0 : 120); px += [v, v, v, 255] }
+        let buffer = RGBA8Buffer(width: 10, height: 10, pixels: px)
+        let plain = ClippingAnalyzer.analyze(buffer)
+        XCTAssertEqual(plain.highlightFraction, 0.10, accuracy: 1e-9)
+        XCTAssertEqual(plain.shadowFraction, 0.20, accuracy: 1e-9)
+        XCTAssertNil(plain.sensorHighlightFraction)
+        XCTAssertNotNil(plain.highlightMask)
+
+        var hi = [UInt8](repeating: 0, count: 100)
+        for i in 0..<4 { hi[i] = 1 }
+        let sensor = SensorClipMap(width: 10, height: 10, highlights: hi, shadows: [UInt8](repeating: 0, count: 100))
+        let split = ClippingAnalyzer.analyze(buffer, sensor: sensor)
+        XCTAssertEqual(split.sensorHighlightFraction!, 0.04, accuracy: 1e-9, "only 4 of the 10 white pixels are lost on the sensor")
+        XCTAssertEqual(split.sensorShadowFraction!, 0, accuracy: 1e-9)
+    }
+
+    func testSharpnessFindsTheTexturedQuadrant() {
+        let w = 320, h = 320
+        var px = [UInt8](repeating: 128, count: w * h)
+        var seed: UInt32 = 12345
+        for y in 0..<h / 2 {
+            for x in w / 2..<w {
+                seed = seed &* 1_664_525 &+ 1_013_904_223
+                px[y * w + x] = UInt8(seed >> 24)
+            }
+        }
+        let map = SharpnessAnalyzer.analyze(Gray8Buffer(width: w, height: h, pixels: px), cell: 16)
+        XCTAssertEqual(map.columns, 20)
+        let sharp = map.mean(in: CGRect(x: 0.6, y: 0.1, width: 0.3, height: 0.3))!
+        let flat = map.mean(in: CGRect(x: 0.1, y: 0.6, width: 0.3, height: 0.3))!
+        XCTAssertGreaterThan(sharp, 0.8)
+        XCTAssertLessThan(flat, 0.05)
+        let region = map.sharpestRegion()!
+        XCTAssertGreaterThanOrEqual(region.minX, 0.45)
+        XCTAssertLessThanOrEqual(region.maxY, 0.55)
+        XCTAssertNotNil(map.overlayImage())
+    }
+}
