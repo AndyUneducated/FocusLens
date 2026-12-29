@@ -12,6 +12,17 @@ enum PanelMode: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
+/// What turning the mouse wheel (or a two-finger scroll) over the photo does.
+enum ScrollMode: String, CaseIterable, Identifiable {
+    /// Nothing, except panning a photo that is already zoomed in.
+    case none
+    /// Zoom in and out around the pointer.
+    case zoom
+    /// Move to the previous or next photo.
+    case navigate
+    var id: String { rawValue }
+}
+
 enum AppLanguage: String, CaseIterable, Identifiable {
     case system, english, chinese
     var id: String { rawValue }
@@ -33,6 +44,7 @@ final class Settings {
     var showPanel: Bool { didSet { defaults.set(showPanel, forKey: "showPanel") } }
     var showFilmstrip: Bool { didSet { defaults.set(showFilmstrip, forKey: "showFilmstrip") } }
     var mergePairs: Bool { didSet { defaults.set(mergePairs, forKey: "mergePairs") } }
+    var scrollMode: ScrollMode { didSet { defaults.set(scrollMode.rawValue, forKey: "scrollMode") } }
     var language: AppLanguage { didSet { defaults.set(language.rawValue, forKey: "language") } }
     var copyDestinationPath: String { didSet { defaults.set(copyDestinationPath, forKey: "copyDestination") } }
     var sectionOrder: [PanelSection] { didSet { defaults.set(sectionOrder.map(\.rawValue), forKey: "sectionOrder") } }
@@ -52,6 +64,7 @@ final class Settings {
         showPanel = defaults.object(forKey: "showPanel") as? Bool ?? true
         showFilmstrip = defaults.object(forKey: "showFilmstrip") as? Bool ?? true
         mergePairs = defaults.object(forKey: "mergePairs") as? Bool ?? true
+        scrollMode = ScrollMode(rawValue: defaults.string(forKey: "scrollMode") ?? "") ?? .zoom
         language = AppLanguage(rawValue: defaults.string(forKey: "language") ?? "") ?? .system
         copyDestinationPath = defaults.string(forKey: "copyDestination")
             ?? FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask).first?.path

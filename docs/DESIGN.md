@@ -191,6 +191,7 @@ Made with the owner during design review:
 - Every section collapses and can be reordered by dragging; both are remembered.
 - A single *Copy To* button with the destination chosen in Settings (default: Desktop).
 - RAW + rendered pairs merge by default, switchable in Settings.
+- The mouse wheel zooms by default; Settings can make it browse photos or do nothing.
 - No tagging or rating.
 
 Made by the implementer, open to change:

@@ -374,8 +374,36 @@ def scenario_demo():
     check(os.path.getsize(os.path.join(OUT, "demo-settings.png")) > 20000, "the Settings window opens and renders")
 
 
+def scenario_scroll():
+    """Mouse wheel: zooms by default; the setting switches it to browsing photos or to nothing."""
+    s = run("scroll", [
+        WINDOW, {"open": sample("DSC01502.HIF")}, {"wait": True}, {"sleep": 0.4}, {"state": "start"},
+        {"scroll": 3}, {"scroll": 3}, {"sleep": 0.2}, {"state": "zoomedIn"},
+        {"scroll": -3}, {"scroll": -3}, {"scroll": -3}, {"scroll": -3}, {"sleep": 0.2}, {"state": "zoomedOut"},
+        {"setting": {"scrollMode": "navigate"}}, {"sleep": 0.2},
+        {"scroll": -1}, {"wait": True}, {"state": "wheelNext"},
+        {"scroll": -1}, {"wait": True}, {"state": "wheelNext2"},
+        {"scroll": 1}, {"wait": True}, {"state": "wheelPrevious"},
+        {"setting": {"scrollMode": "none"}}, {"sleep": 0.2},
+        {"scroll": -2}, {"scroll": 3}, {"sleep": 0.3}, {"state": "ignored"},
+    ])
+    if not s:
+        return
+    fit = s["start"]["zoomPercent"]
+    check(s["start"]["settings"]["scrollMode"] == "zoom", "the wheel zooms by default")
+    check(s["zoomedIn"]["zoomPercent"] > fit * 1.5, f"wheel up zooms in ({fit}% to {s['zoomedIn']['zoomPercent']}%)")
+    check(s["zoomedIn"]["index"] == 0, "zooming does not change the photo")
+    check(s["zoomedOut"]["zoomPercent"] == fit, "wheel down zooms back out and stops at fit")
+    check(s["wheelNext"]["index"] == 1 and s["wheelNext2"]["index"] == 2, "in browse mode one notch down is one photo forward")
+    check(s["wheelPrevious"]["index"] == 1, "and one notch up goes back")
+    check(s["wheelNext"]["zoomPercent"] < 100, "browsing by wheel does not zoom")
+    i = s["ignored"]
+    check(i["index"] == 1 and i["zoomPercent"] == s["wheelPrevious"]["zoomPercent"], "in 'does nothing' mode the wheel is ignored")
+
+
 SCENARIOS = {
     "demo": scenario_demo,
+    "scroll": scenario_scroll,
     "browse": scenario_browse,
     "speed": scenario_speed,
     "keyboard": scenario_keyboard,

@@ -22,15 +22,22 @@ struct CanvasContent {
 /// The photo surface: a layer-backed view with pinch / scroll / drag navigation.
 struct ImageCanvas: NSViewRepresentable {
     var content: CanvasContent
+    var scrollMode: ScrollMode = .zoom
     var onActualSizeChange: (Bool) -> Void
+    /// Called with -1 or +1 when the wheel asks for the previous or next photo.
+    var onNavigate: (Int) -> Void = { _ in }
 
     func makeNSView(context: Context) -> CanvasView {
         let view = CanvasView()
         view.onActualSizeChange = onActualSizeChange
+        view.onNavigate = onNavigate
+        view.scrollMode = scrollMode
         return view
     }
 
     func updateNSView(_ view: CanvasView, context: Context) {
+        view.onNavigate = onNavigate
+        view.scrollMode = scrollMode
         view.onActualSizeChange = onActualSizeChange
         view.apply(content)
     }
@@ -38,6 +45,11 @@ struct ImageCanvas: NSViewRepresentable {
 
 final class CanvasView: NSView {
     var onActualSizeChange: ((Bool) -> Void)?
+    var onNavigate: ((Int) -> Void)?
+    var scrollMode: ScrollMode = .zoom
+    /// Scroll distance collected towards the next photo step, and when the last step happened.
+    private var navigationTravel: CGFloat = 0
+    private var lastNavigation = Date.distantPast
 
     private let contentLayer = CALayer()
     private let imageLayer = CALayer()
@@ -259,17 +271,47 @@ final class CanvasView: NSView {
     }
 
     override func scrollWheel(with event: NSEvent) {
-        if event.modifierFlags.contains(.command) || event.modifierFlags.contains(.option) {
-            let factor = pow(1.0025, event.scrollingDeltaY * (event.hasPreciseScrollingDeltas ? 1 : 8))
+        let precise = event.hasPreciseScrollingDeltas
+        let forcedZoom = event.modifierFlags.contains(.command) || event.modifierFlags.contains(.option)
+        if forcedZoom || scrollMode == .zoom {
+            // A wheel notch is a clear step; a trackpad or Magic Mouse reports fine-grained points.
+            let factor = pow(1.0025, event.scrollingDeltaY * (precise ? 1 : 40))
             zoom(to: effectiveScale * factor, anchor: convert(event.locationInWindow, from: nil), animated: false)
             return
         }
+        if scrollMode == .navigate {
+            navigate(with: event)
+            return
+        }
+        // "Does nothing": the wheel still pans a photo that is zoomed in, as any viewer does.
         guard scale != nil else { return }
         let rect = contentRect
-        let k: CGFloat = event.hasPreciseScrollingDeltas ? 1 : 10
+        let k: CGFloat = precise ? 1 : 10
         center.x -= event.scrollingDeltaX * k / rect.width
         center.y -= event.scrollingDeltaY * k / rect.height
         relayout(animated: false)
+    }
+
+    /// One wheel notch, or one deliberate two-finger swipe, moves exactly one photo.
+    private func navigate(with event: NSEvent) {
+        let delta = abs(event.scrollingDeltaY) >= abs(event.scrollingDeltaX) ? event.scrollingDeltaY : event.scrollingDeltaX
+        guard delta != 0 else { return }
+        let step: Int
+        if event.hasPreciseScrollingDeltas {
+            // Momentum after the fingers lift would otherwise fling through the folder.
+            guard event.momentumPhase.isEmpty else { return }
+            if event.phase.contains(.began) { navigationTravel = 0 }
+            if (navigationTravel > 0) != (delta > 0) { navigationTravel = 0 }
+            navigationTravel += delta
+            guard abs(navigationTravel) >= 50, Date().timeIntervalSince(lastNavigation) > 0.18 else { return }
+            step = navigationTravel > 0 ? -1 : 1
+            navigationTravel = 0
+        } else {
+            step = delta > 0 ? -1 : 1
+        }
+        lastNavigation = Date()
+        // Scrolling down (content moving up) goes forward, like turning pages.
+        onNavigate?(step)
     }
 
     override func mouseDown(with event: NSEvent) {

@@ -273,7 +273,9 @@ Moving to a neighbouring photo is served from the prefetch cache and paints in t
 | `⇧⌘C` | Copy To | `⇧⌘R` | Show in Finder |
 | `⌘O` | Open… | `⌘,` | Settings |
 
-Pinch or `⌘`-scroll zooms, double-click toggles 100% at the pointer, drag pans.
+The mouse wheel zooms around the pointer by default. Settings can change it to move to the previous
+or next photo, or to do nothing. Pinch and `⌘`-scroll always zoom, double-click toggles 100% at the
+pointer, and drag pans.
 
 ## Build and run
 
@@ -310,6 +312,7 @@ asserts on both. Scenarios:
 | `focus` | Focus frame geometry against the maker note, 100% zoom, Copy To without overwriting |
 | `analysis` | Sharpness map at full resolution, sensor-level clipping from RAW |
 | `keyboard` | Real key events through the menu shortcuts |
+| `scroll` | Real wheel events in each of the three mouse-wheel modes |
 | `speed` | Cold-open timings per format, instant prefetched neighbours, rapid key presses |
 
 All scenarios but `demo` use real camera files that are private and not in this repository. Point

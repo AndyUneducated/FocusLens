@@ -73,9 +73,12 @@ struct ViewerView: View {
         if model.current == nil {
             EmptyState()
         } else {
-            ImageCanvas(content: canvasContent) { actual in
-                if model.isActualSize != actual { model.isActualSize = actual }
-            }
+            ImageCanvas(
+                content: canvasContent,
+                scrollMode: settings.scrollMode,
+                onActualSizeChange: { actual in if model.isActualSize != actual { model.isActualSize = actual } },
+                onNavigate: { step in if step > 0 { model.next() } else { model.previous() } }
+            )
             .accessibilityIdentifier("canvas")
         }
     }

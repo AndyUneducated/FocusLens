@@ -77,6 +77,7 @@ enum E2ERunner {
                     case "showPanel": model.settings.showPanel = value as? Bool ?? true
                     case "showFilmstrip": model.settings.showFilmstrip = value as? Bool ?? true
                     case "mergePairs": model.settings.mergePairs = value as? Bool ?? true; model.regroup()
+                    case "scrollMode": model.settings.scrollMode = ScrollMode(rawValue: value as? String ?? "") ?? .zoom
                     case "language": model.settings.language = AppLanguage(rawValue: value as? String ?? "") ?? .system
                     case "copyDestination": model.settings.copyDestinationPath = (value as? String ?? "") as String
                     case "collapsed":
@@ -107,6 +108,13 @@ enum E2ERunner {
                     throw ScriptError(description: "settings window is not open")
                 }
                 try snapshot(window: window, to: path)
+            } else if let notches = step["scroll"] as? Int {
+                // A real wheel event (line units, as a notched mouse wheel sends), delivered to the canvas.
+                guard let canvas = findCanvas(viewerWindow?.contentView),
+                      let cg = CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: Int32(notches), wheel2: 0, wheel3: 0),
+                      let event = NSEvent(cgEvent: cg) else { throw ScriptError(description: "cannot scroll") }
+                canvas.scrollWheel(with: event)
+                try await Task.sleep(for: .milliseconds(60))
             } else if let key = step["key"] as? String {
                 try press(key)
                 try await Task.sleep(for: .milliseconds(60))
@@ -201,6 +209,7 @@ enum E2ERunner {
                          "shadows": model.showShadows, "actualSize": model.isActualSize]
         s["settings"] = ["panelMode": model.settings.panelMode.rawValue, "showPanel": model.settings.showPanel,
                          "showFilmstrip": model.settings.showFilmstrip, "mergePairs": model.settings.mergePairs,
+                         "scrollMode": model.settings.scrollMode.rawValue,
                          "language": model.settings.language.rawValue,
                          "sectionOrder": model.settings.sectionOrder.map(\.rawValue),
                          "collapsed": model.settings.collapsedSections.map(\.rawValue).sorted()]

@@ -32,6 +32,7 @@ enum L: CaseIterable {
     case copiedTo, copyFailed, copySameFolder, nothingToCopy
     // Settings
     case setGeneral, setPanel, setPanelMode, setDocked, setFloating, setFilmstrip, setShowPanel, setMergePairs, setMergePairsHelp
+    case setScroll, setScrollNone, setScrollZoom, setScrollNavigate, setScrollHelp
     case setCopyDestination, setChoose, setLanguage, setLangSystem, setLangEnglish, setLangChinese
     case setResetLayout, setReadOnlyNote
     case posTop, posBottom, posLeft, posRight, posCenter
@@ -169,6 +170,11 @@ enum L: CaseIterable {
         case .setMergePairsHelp: return "When on, files such as DSC01502.ARW and DSC01502.HIF appear as a single photo. The rendered file is shown and the RAW file feeds the exposure analysis."
         case .setCopyDestination: return "Copy To destination"
         case .setChoose: return "Choose…"
+        case .setScroll: return "Mouse wheel"
+        case .setScrollNone: return "Does nothing"
+        case .setScrollZoom: return "Zooms in and out"
+        case .setScrollNavigate: return "Previous / next photo"
+        case .setScrollHelp: return "Applies to a mouse wheel and to two-finger scrolling. Holding ⌘ or ⌥ while scrolling always zooms. Pinch, double-click and drag work in every mode."
         case .setLanguage: return "Language"
         case .setLangSystem: return "System"
         case .setLangEnglish: return "English"
@@ -316,6 +322,11 @@ enum L: CaseIterable {
         case .setMergePairsHelp: return "开启后，DSC01502.ARW 和 DSC01502.HIF 这样的文件只显示为一张照片：显示成品图，曝光分析使用 RAW 数据。"
         case .setCopyDestination: return "“复制到”的目标文件夹"
         case .setChoose: return "选择…"
+        case .setScroll: return "鼠标滚轮"
+        case .setScrollNone: return "什么也不做"
+        case .setScrollZoom: return "放大和缩小"
+        case .setScrollNavigate: return "切换上一张 / 下一张"
+        case .setScrollHelp: return "对鼠标滚轮和触控板双指滚动都生效。按住 ⌘ 或 ⌥ 滚动始终是缩放。捏合、双击和拖动在任何模式下都可用。"
         case .setLanguage: return "语言"
         case .setLangSystem: return "跟随系统"
         case .setLangEnglish: return "English"

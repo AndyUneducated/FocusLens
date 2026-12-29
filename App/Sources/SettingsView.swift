@@ -28,6 +28,12 @@ struct SettingsView: View {
                         Button(lang.text(.setChoose)) { model.chooseCopyDestination() }
                     }
                 }
+                Picker(lang.text(.setScroll), selection: $settings.scrollMode) {
+                    Text(lang.text(.setScrollZoom)).tag(ScrollMode.zoom)
+                    Text(lang.text(.setScrollNavigate)).tag(ScrollMode.navigate)
+                    Text(lang.text(.setScrollNone)).tag(ScrollMode.none)
+                }
+                Text(lang.text(.setScrollHelp)).font(.callout).foregroundStyle(.secondary)
                 Picker(lang.text(.setLanguage), selection: $settings.language) {
                     Text(lang.text(.setLangSystem)).tag(AppLanguage.system)
                     Text(lang.text(.setLangEnglish)).tag(AppLanguage.english)
