@@ -111,7 +111,7 @@ struct InfoPanel: View {
             switch s {
             case .time: TimeSection(capture: m.capture, lang: lang)
             case .exposure: ExposureSection(exposure: m.exposure, lang: lang)
-            case .focus: FocusSection(focus: m.focus, detail: model.detailAtFocus, lang: lang)
+            case .focus: FocusSection(focus: m.focus, detail: model.detailAtFocus, peak: model.sharpness?.peak, analysed: model.sharpness != nil, lang: lang)
             case .histogram: HistogramSection(histogram: model.histogram, clipping: model.clipping, hasRAW: model.current?.rawURL != nil,
                                               analysingSensor: model.isAnalysingSensor, lang: lang)
             case .device:
@@ -398,6 +398,8 @@ private struct BigValue: View {
 private struct FocusSection: View {
     let focus: FocusInfo?
     let detail: Float?
+    let peak: Float?
+    let analysed: Bool
     let lang: AppLanguage
 
     var body: some View {
@@ -414,8 +416,13 @@ private struct FocusSection: View {
             KeyValueRow(key: lang.text(.focusMode), value: focus?.mode.map(modeText))
             KeyValueRow(key: lang.text(.focusArea), value: focus?.areaMode.map(areaText))
             KeyValueRow(key: lang.text(.tracking), value: focus?.tracking.map { lang.text($0 ? .on : .off) })
-            if let detail {
-                KeyValueRow(key: lang.text(.detailAtFocus), value: "\(Int((detail * 100).rounded()))%")
+            if analysed {
+                if focus?.frame != nil {
+                    KeyValueRow(key: lang.text(.detailAtFocus), value: detail.map { "\(Int(($0 * 100).rounded()))%" } ?? lang.text(.noTexture))
+                        .help(lang.text(.sharpnessHelp))
+                }
+                KeyValueRow(key: lang.text(.sharpestAreas), value: peak.map { "\(Int(($0 * 100).rounded()))%" } ?? lang.text(.noTexture))
+                    .help(lang.text(.sharpnessHelp))
             }
         }
     }
@@ -473,9 +480,9 @@ private struct HistogramSection: View {
                     } else if hasRAW, analysingSensor {
                         ClipRow(color: Color(red: 0.92, green: 0.12, blue: 0.18), label: lang.text(.sensorClipped), value: lang.text(.analysing))
                     }
-                    ClipRow(color: Color(red: 0.27, green: 0.67, blue: 0.92), label: lang.text(.clippedShadows), value: Format.percent(c.shadowFraction))
+                    ClipRow(color: Color(red: 0.24, green: 0.72, blue: 1.0), label: lang.text(.clippedShadows), value: Format.percent(c.shadowFraction))
                     if let lost = c.sensorShadowFraction {
-                        ClipRow(color: Color(red: 0.12, green: 0.35, blue: 0.94), label: lang.text(.lostInNoise), value: Format.percent(lost))
+                        ClipRow(color: Color(red: 0.62, green: 0.25, blue: 0.98), label: lang.text(.lostInNoise), value: Format.percent(lost))
                     }
                 }
             }

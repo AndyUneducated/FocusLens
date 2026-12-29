@@ -75,9 +75,11 @@ final class ViewerModel {
     private var generation = 0
     private let interactiveQueue: OperationQueue
     private let prefetchQueue: OperationQueue
+    private let sensorQueue: OperationQueue
+    private var sensorCache: [URL: SensorClipMap] = [:]
     private let displayMaxPixel: Int
-    /// Optional hook that turns a RAW file into a per-pixel sensor verdict (installed in M4).
-    var sensorAnalyzer: (@Sendable (URL) -> SensorClipMap?)?
+    /// Turns a RAW file into a per-pixel sensor verdict. Replaceable, so tests can stub it.
+    var sensorAnalyzer: (@Sendable (URL) -> SensorClipMap?)? = { SensorAnalyzer.clipMap(rawURL: $0) }
 
     init(settings: Settings, registry: MetadataRegistry = .standard) {
         self.settings = settings
@@ -90,6 +92,9 @@ final class ViewerModel {
         prefetchQueue = OperationQueue()
         prefetchQueue.maxConcurrentOperationCount = 2
         prefetchQueue.qualityOfService = .utility
+        sensorQueue = OperationQueue()
+        sensorQueue.maxConcurrentOperationCount = 1
+        sensorQueue.qualityOfService = .utility
         let screenPixels = NSScreen.screens.map { max($0.frame.width, $0.frame.height) * $0.backingScaleFactor }.max() ?? 3456
         displayMaxPixel = min(max(Int(screenPixels), 2048), 6016)
     }
@@ -344,12 +349,25 @@ final class ViewerModel {
     private func startSensorAnalysis(photo: PhotoItem, buffer: RGBA8Buffer, generation gen: Int) {
         guard let rawURL = photo.rawURL, let analyzer = sensorAnalyzer else { return }
         let token = token
+        if let cached = sensorCache[rawURL] {
+            clipping = ClippingAnalyzer.analyze(buffer, sensor: cached)
+            return
+        }
         isAnalysingSensor = true
-        interactiveQueue.addOperation {
-            guard token.isCurrent(gen) else { return }
+        // Unpacking a RAW takes around half a second, so it runs behind the picture and the
+        // neighbour prefetch, and never on the queue that puts photos on screen.
+        sensorQueue.addOperation {
+            guard token.isCurrent(gen) else {
+                Task { @MainActor in if self.generation == gen { self.isAnalysingSensor = false } }
+                return
+            }
             let sensor = analyzer(rawURL)
             let result = sensor.map { ClippingAnalyzer.analyze(buffer, sensor: $0) }
             Task { @MainActor in
+                if let sensor {
+                    if self.sensorCache.count >= 6 { self.sensorCache.removeAll() }
+                    self.sensorCache[rawURL] = sensor
+                }
                 guard self.generation == gen else { return }
                 if let result { self.clipping = result }
                 self.isAnalysingSensor = false

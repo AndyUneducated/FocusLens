@@ -54,10 +54,11 @@ public enum ClippingAnalyzer {
     /// Overlay colours (premultiplied RGBA).
     /// Red: lost on the sensor, unrecoverable. Amber: clipped only in this rendering.
     static let unrecoverableHighlight: (UInt8, UInt8, UInt8, UInt8) = (235, 30, 45, 235)
-    static let renderedHighlight: (UInt8, UInt8, UInt8, UInt8) = (230, 150, 20, 230)
-    /// Blue: lost in noise. Light blue: black only in this rendering.
-    static let unrecoverableShadow: (UInt8, UInt8, UInt8, UInt8) = (30, 90, 240, 235)
-    static let renderedShadow: (UInt8, UInt8, UInt8, UInt8) = (70, 170, 235, 230)
+    static let renderedHighlight: (UInt8, UInt8, UInt8, UInt8) = (160, 105, 14, 160)
+    /// Violet: lost in noise. Translucent cyan: black only in this rendering.
+    /// The recoverable colours are deliberately lighter, so what is really lost stands out.
+    static let unrecoverableShadow: (UInt8, UInt8, UInt8, UInt8) = (150, 45, 245, 240)
+    static let renderedShadow: (UInt8, UInt8, UInt8, UInt8) = (30, 90, 125, 125)
 
     /// Analyses the rendered pixels and, when a sensor map is supplied, splits every clipped
     /// area into "really lost" and "only clipped in this rendering".

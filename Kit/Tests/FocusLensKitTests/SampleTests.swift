@@ -93,8 +93,36 @@ final class SampleTests: XCTestCase {
         XCTAssertEqual(histogram.luma.reduce(0, +), buffer.width * buffer.height)
         let clipping = ClippingAnalyzer.analyze(buffer)
         XCTAssertLessThanOrEqual(clipping.highlightFraction + clipping.shadowFraction, 1)
-        let map = SharpnessAnalyzer.analyze(try XCTUnwrap(Gray8Buffer(image: image)))
-        XCTAssertGreaterThan(map.values.max() ?? 0, 0.5)
+        let full = try XCTUnwrap(ImageLoader.image(of: url, maxPixel: nil))
+        let started = Date()
+        let map = SharpnessAnalyzer.analyze(try XCTUnwrap(Gray8Buffer(image: full)))
+        print("sharpness \(map.columns)x\(map.rows) in \(Int(Date().timeIntervalSince(started) * 1000)) ms, peak \(map.peak ?? -1), textured \(map.texturedFraction)")
+        XCTAssertEqual(map.columns, 9504 / 32)
+        XCTAssertGreaterThan(map.peak ?? 0, 0.7, "a tripod-sharp f/5 frame has sharp areas")
+    }
+
+    func testSensorClippingFromSonyRAW() throws {
+        let started = Date()
+        let map = try XCTUnwrap(SensorAnalyzer.clipMap(rawURL: try sample("DSC01502.ARW")))
+        print("sensor map \(map.width)x\(map.height) in \(Int(Date().timeIntervalSince(started) * 1000)) ms")
+        XCTAssertEqual(map.width, 9504 / 4)
+        XCTAssertEqual(map.height, 6336 / 4)
+        let saturated = Double(map.highlights.reduce(0) { $0 + Int($1) }) / Double(map.highlights.count)
+        let dark = Double(map.shadows.reduce(0) { $0 + Int($1) }) / Double(map.shadows.count)
+        print("saturated \(saturated * 100) %  lost in noise \(dark * 100) %")
+        // A night scene with lit signs: a little is blown, only the very darkest corners are pure noise.
+        XCTAssertGreaterThan(saturated, 0.005)
+        XCTAssertLessThan(saturated, 0.06)
+        XCTAssertGreaterThan(dark, 0.0005)
+        XCTAssertLessThan(dark, 0.3)
+    }
+
+    func testProRAWMakesNoSensorClaim() throws {
+        XCTAssertNil(SensorAnalyzer.clipMap(rawURL: try sample("IMG_4460.DNG")), "a demosaiced linear DNG has no Bayer data")
+    }
+
+    func testNonRawFileMakesNoSensorClaim() throws {
+        XCTAssertNil(SensorAnalyzer.clipMap(rawURL: try sample("IMG_4536.HEIC")))
     }
 
     /// The core promise: looking at photos changes nothing on disk.

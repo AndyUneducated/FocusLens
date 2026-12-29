@@ -247,8 +247,9 @@ def scenario_analysis():
     if not s:
         return
     sharp = s["sharp"]["sharpness"]
-    check(sharp["columns"] == 9504 // 16 and sharp["rows"] == 6336 // 16, "sharpness map is computed at full resolution")
-    check("detailAtFocus" in sharp, "detail at the focus frame is reported")
+    check(sharp["columns"] == 9504 // 32 and sharp["rows"] == 6336 // 32, "sharpness map is computed at full resolution")
+    check(sharp.get("peak", 0) > 0.7, f"a sharp frame has sharp areas (peak {sharp.get('peak')})")
+    check("texturedFraction" in sharp, "texture coverage is reported")
     c = s["clip"]["clipping"]
     check(0 < c["highlights"] < 0.5 and 0 < c["shadows"] < 0.9, "rendered clipping fractions are plausible")
     check("sensorHighlights" in c, "RAW-backed photo reports sensor-level clipping")
@@ -256,7 +257,7 @@ def scenario_analysis():
         check(c["sensorHighlights"] <= c["highlights"] + 0.02, "sensor clipping does not exceed rendered clipping by much")
         print(f"    Sony night shot: rendered highlights {c['highlights']*100:.2f} %, lost on sensor {c['sensorHighlights']*100:.2f} %")
     check("sensorHighlights" not in s["heic"].get("clipping", {}), "a HEIC without RAW makes no sensor claim")
-    check(s["heic"]["sharpness"]["columns"] == 4284 // 16, "portrait sharpness map follows the orientation")
+    check(s["heic"]["sharpness"]["columns"] == 4284 // 32, "portrait sharpness map follows the orientation")
 
 
 SCENARIOS = {

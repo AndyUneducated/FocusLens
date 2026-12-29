@@ -241,25 +241,88 @@ final class AnalysisTests: XCTestCase {
         XCTAssertEqual(split.sensorShadowFraction!, 0, accuracy: 1e-9)
     }
 
-    func testSharpnessFindsTheTexturedQuadrant() {
-        let w = 320, h = 320
-        var px = [UInt8](repeating: 128, count: w * h)
+    func testSensorMapRotation() {
+        // 3 x 2 map with one marked cell at the top-left corner.
+        var hi = [UInt8](repeating: 0, count: 6)
+        hi[0] = 1
+        let map = SensorClipMap(width: 3, height: 2, highlights: hi, shadows: [UInt8](repeating: 0, count: 6))
+        let cw = map.oriented(librawFlip: 6)
+        XCTAssertEqual([cw.width, cw.height], [2, 3])
+        XCTAssertEqual(cw.highlights[0 * 2 + 1], 1, "clockwise: top-left moves to top-right")
+        let ccw = map.oriented(librawFlip: 5)
+        XCTAssertEqual(ccw.highlights[2 * 2 + 0], 1, "counter-clockwise: top-left moves to bottom-left")
+        let half = map.oriented(librawFlip: 3)
+        XCTAssertEqual(half.highlights[1 * 3 + 2], 1, "180 degrees: top-left moves to bottom-right")
+        XCTAssertEqual(map.oriented(librawFlip: 0).highlights, hi)
+    }
+
+    /// Builds a test image: random texture, optionally blurred by repeated 3x3 box filters.
+    static func texture(width: Int, height: Int, blurPasses: Int, contrast: Int = 255) -> [UInt8] {
         var seed: UInt32 = 12345
-        for y in 0..<h / 2 {
-            for x in w / 2..<w {
+        // Texture with detail at several scales, like a real scene.
+        var px = [Float](repeating: 0, count: width * height)
+        for scale in [1, 4, 12] {
+            let gw = width / scale + 2, gh = height / scale + 2
+            var grid = [Float](repeating: 0, count: gw * gh)
+            for i in 0..<grid.count {
                 seed = seed &* 1_664_525 &+ 1_013_904_223
-                px[y * w + x] = UInt8(seed >> 24)
+                grid[i] = Float(seed >> 24) / 255
             }
+            for y in 0..<height { for x in 0..<width { px[y * width + x] += grid[(y / scale) * gw + x / scale] / 3 } }
         }
-        let map = SharpnessAnalyzer.analyze(Gray8Buffer(width: w, height: h, pixels: px), cell: 16)
-        XCTAssertEqual(map.columns, 20)
-        let sharp = map.mean(in: CGRect(x: 0.6, y: 0.1, width: 0.3, height: 0.3))!
-        let flat = map.mean(in: CGRect(x: 0.1, y: 0.6, width: 0.3, height: 0.3))!
-        XCTAssertGreaterThan(sharp, 0.8)
-        XCTAssertLessThan(flat, 0.05)
+        for _ in 0..<blurPasses {
+            var out = px
+            for y in 1..<height - 1 {
+                for x in 1..<width - 1 {
+                    var s: Float = 0
+                    for dy in -1...1 { for dx in -1...1 { s += px[(y + dy) * width + x + dx] } }
+                    out[y * width + x] = s / 9
+                }
+            }
+            px = out
+        }
+        return px.map { UInt8(max(0, min(255, 128 + ($0 - 0.5) * Float(contrast)))) }
+    }
+
+    func testSharpnessFallsWithBlurAndIgnoresContrast() {
+        let w = 384, h = 256
+        func peak(_ blur: Int, contrast: Int = 255) -> Float {
+            let map = SharpnessAnalyzer.analyze(Gray8Buffer(width: w, height: h, pixels: Self.texture(width: w, height: h, blurPasses: blur, contrast: contrast)))
+            return map.peak ?? -1
+        }
+        let sharp = peak(0), slightlySoft = peak(1), soft = peak(3), blurred = peak(8)
+        // Uniform synthetic texture is the hardest case for the noise estimate (there is no flat
+        // area to learn the noise from), so the bounds are looser than for real photos.
+        XCTAssertGreaterThan(sharp, 0.6)
+        XCTAssertLessThan(slightlySoft, sharp - 0.1)
+        XCTAssertLessThanOrEqual(soft, slightlySoft)
+        XCTAssertLessThan(blurred, 0.3, "a heavily blurred frame must not read as sharp")
+        // The same sharp texture at a third of the contrast scores the same: it is a ratio.
+        XCTAssertEqual(peak(0, contrast: 85), sharp, accuracy: 0.06)
+    }
+
+    func testFlatAreasAreUnknownNotBlurred() {
+        let w = 384, h = 256
+        var px = Self.texture(width: w, height: h, blurPasses: 0)
+        for y in 0..<h { for x in 0..<w / 2 { px[y * w + x] = 90 } } // left half: a plain wall
+        let map = SharpnessAnalyzer.analyze(Gray8Buffer(width: w, height: h, pixels: px))
+        XCTAssertNil(map.mean(in: CGRect(x: 0.05, y: 0.1, width: 0.3, height: 0.8)), "no texture, no verdict")
+        XCTAssertGreaterThan(map.mean(in: CGRect(x: 0.6, y: 0.1, width: 0.3, height: 0.8)) ?? 0, 0.8)
+        XCTAssertEqual(map.texturedFraction, 0.5, accuracy: 0.1)
         let region = map.sharpestRegion()!
-        XCTAssertGreaterThanOrEqual(region.minX, 0.45)
-        XCTAssertLessThanOrEqual(region.maxY, 0.55)
+        XCTAssertGreaterThanOrEqual(region.minX, 0.4)
         XCTAssertNotNil(map.overlayImage())
+    }
+
+    func testNoiseAloneIsNotSharp() {
+        // A flat grey frame with mild sensor-like noise has nothing in focus.
+        let w = 384, h = 256
+        var seed: UInt32 = 99
+        let px = (0..<w * h).map { _ -> UInt8 in
+            seed = seed &* 1_664_525 &+ 1_013_904_223
+            return UInt8(120 + Int(seed >> 29))
+        }
+        let map = SharpnessAnalyzer.analyze(Gray8Buffer(width: w, height: h, pixels: px))
+        XCTAssertLessThan(map.texturedFraction, 0.05)
     }
 }

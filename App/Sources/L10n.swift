@@ -19,12 +19,12 @@ enum L: CaseIterable {
     case bitDepth, profile, raw, hdrGainMap, rawBacked, yes, no
     case fileName, fileSize, format
     case latitude, longitude, altitude, heading, noLocation, openInMaps
-    case focusExact, focusApproximate, focusNone, focusMode, focusArea, tracking, focusPosition, detailAtFocus
+    case focusExact, focusApproximate, focusNone, focusMode, focusArea, tracking, focusPosition, detailAtFocus, sharpestAreas, noTexture, sharpnessHelp
     case modeManual, modeSingle, modeContinuous, modeAutomatic, modeDirectManual
     case areaWide, areaCenter, areaFlexibleSpot, areaZone, areaExpandedSpot
     case meterAverage, meterCenter, meterSpot, meterMultiSpot, meterPattern, meterPartial, meterOther
     case clippedHighlights, clippedShadows, sensorClipped, lostInNoise, analysing, unavailable
-    case legendUnrecoverable, legendRecoverable, legendRendered
+    case legendUnrecoverable, legendRecoverable, legendRendered, legendSharp
     case unknownTime, timeZoneUnknown, zoneFromGPS, zoneFromPair
     case safeShutterOK, safeShutterSlow, safeShutterUnknown
     // Empty state and menus
@@ -105,7 +105,10 @@ enum L: CaseIterable {
         case .focusArea: return "Area"
         case .tracking: return "Tracking"
         case .focusPosition: return "Position"
-        case .detailAtFocus: return "Detail at focus"
+        case .detailAtFocus: return "Sharpness at focus"
+        case .sharpestAreas: return "Sharpest areas"
+        case .noTexture: return "No texture to judge"
+        case .sharpnessHelp: return "Sharpness is measured from full-resolution pixels: 100% is as crisp as the pixels allow, low values mean blur. Areas without texture cannot be judged. If the sharpest areas score low, the whole frame is soft (camera shake or missed focus). If they score high but the focus frame scores low, focus landed somewhere else."
         case .modeManual: return "Manual focus"
         case .modeSingle: return "Single AF (AF-S)"
         case .modeContinuous: return "Continuous AF (AF-C)"
@@ -132,6 +135,7 @@ enum L: CaseIterable {
         case .legendUnrecoverable: return "Unrecoverable"
         case .legendRecoverable: return "Recoverable from RAW"
         case .legendRendered: return "Clipped in this file"
+        case .legendSharp: return "Sharp detail"
         case .unknownTime: return "No capture time"
         case .timeZoneUnknown: return "Time zone not recorded"
         case .zoneFromGPS: return "zone from GPS"
@@ -246,7 +250,10 @@ enum L: CaseIterable {
         case .focusArea: return "区域"
         case .tracking: return "追踪"
         case .focusPosition: return "位置"
-        case .detailAtFocus: return "焦点处细节"
+        case .detailAtFocus: return "焦点处清晰度"
+        case .sharpestAreas: return "最清晰区域"
+        case .noTexture: return "无纹理，无法判断"
+        case .sharpnessHelp: return "清晰度由全分辨率像素计算：100% 表示达到像素能分辨的极限，数值低表示模糊。没有纹理的区域无法判断。如果“最清晰区域”分数也低，说明整张都软（手抖或失焦）；如果它高而对焦框分数低，说明焦点落在了别处。"
         case .modeManual: return "手动对焦"
         case .modeSingle: return "单次自动对焦 (AF-S)"
         case .modeContinuous: return "连续自动对焦 (AF-C)"
@@ -273,6 +280,7 @@ enum L: CaseIterable {
         case .legendUnrecoverable: return "无法恢复"
         case .legendRecoverable: return "可从 RAW 恢复"
         case .legendRendered: return "此文件中已溢出"
+        case .legendSharp: return "清晰的细节"
         case .unknownTime: return "无拍摄时间"
         case .timeZoneUnknown: return "未记录时区"
         case .zoneFromGPS: return "时区来自 GPS"

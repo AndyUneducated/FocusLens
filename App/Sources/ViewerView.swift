@@ -21,6 +21,7 @@ struct ViewerView: View {
                         FloatingPanel()
                     }
                     navigationArrows
+                    OverlayLegend()
                     toastView
                 }
                 if settings.showPanel, settings.panelMode == .docked, model.current != nil {
@@ -235,5 +236,57 @@ private struct EmptyState: View {
             Button(lang.text(.openFile)) { model.showOpenPanel() }.controlSize(.large).keyboardShortcut(.defaultAction)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// Explains the colours of the analysis overlays that are currently switched on.
+private struct OverlayLegend: View {
+    @Environment(ViewerModel.self) private var model
+
+    var body: some View {
+        let lang = model.settings.language
+        let hasSensor = model.clipping?.sensorHighlightFraction != nil
+        let rows = entries(lang: lang, hasSensor: hasSensor)
+        if !rows.isEmpty, model.current != nil {
+            VStack(alignment: .leading, spacing: 5) {
+                ForEach(rows, id: \.label) { row in
+                    HStack(spacing: 7) {
+                        RoundedRectangle(cornerRadius: 2.5).fill(row.color).frame(width: 11, height: 11)
+                        Text(row.label).font(.system(size: 11.5, weight: .medium))
+                    }
+                }
+            }
+            .padding(.horizontal, 11).padding(.vertical, 8)
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 9))
+            .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(.white.opacity(0.12)))
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+            .padding(14)
+            .allowsHitTesting(false)
+            .accessibilityIdentifier("legend")
+        }
+    }
+
+    private func entries(lang: AppLanguage, hasSensor: Bool) -> [(color: Color, label: String)] {
+        var rows: [(Color, String)] = []
+        if model.showSharpness {
+            rows.append((Color(red: 0.16, green: 1.0, blue: 0.47), lang.text(.legendSharp)))
+        }
+        if model.showHighlights {
+            if hasSensor {
+                rows.append((Color(red: 0.92, green: 0.12, blue: 0.18), lang.text(.highlights) + " · " + lang.text(.legendUnrecoverable)))
+                rows.append((Color(red: 0.90, green: 0.59, blue: 0.08), lang.text(.highlights) + " · " + lang.text(.legendRecoverable)))
+            } else {
+                rows.append((Color(red: 0.90, green: 0.59, blue: 0.08), lang.text(.highlights) + " · " + lang.text(.legendRendered)))
+            }
+        }
+        if model.showShadows {
+            if hasSensor {
+                rows.append((Color(red: 0.62, green: 0.25, blue: 0.98), lang.text(.shadows) + " · " + lang.text(.lostInNoise)))
+                rows.append((Color(red: 0.24, green: 0.72, blue: 1.0), lang.text(.shadows) + " · " + lang.text(.legendRecoverable)))
+            } else {
+                rows.append((Color(red: 0.24, green: 0.72, blue: 1.0), lang.text(.shadows) + " · " + lang.text(.legendRendered)))
+            }
+        }
+        return rows
     }
 }

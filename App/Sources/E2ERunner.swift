@@ -202,6 +202,8 @@ enum E2ERunner {
         if let map = model.sharpness {
             var sharp: [String: Any] = ["columns": map.columns, "rows": map.rows]
             if let d = model.detailAtFocus { sharp["detailAtFocus"] = Double(d) }
+            if let p = map.peak { sharp["peak"] = Double(p) }
+            sharp["texturedFraction"] = map.texturedFraction
             if let r = map.sharpestRegion() { sharp["sharpestRegion"] = [r.minX, r.minY, r.width, r.height] }
             s["sharpness"] = sharp
         }
