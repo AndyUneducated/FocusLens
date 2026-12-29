@@ -125,15 +125,15 @@ public struct SonyMakerNoteProvider: MetadataProvider {
     }
 }
 
-/// iPhone: EXIF SubjectArea is the area the camera focused and metered on. It is a region, not a
-/// focus point, so it is reported as approximate and drawn differently in the UI.
-public struct AppleSubjectAreaProvider: MetadataProvider {
-    public let id = "apple-subject-area"
+/// EXIF SubjectArea: the area the camera focused and metered on. iPhones write it; so do some
+/// other cameras. It is a region, not a focus point, so it is reported as approximate and drawn
+/// differently in the UI. A vendor provider that knows the exact frame takes precedence.
+public struct SubjectAreaProvider: MetadataProvider {
+    public let id = "exif-subject-area"
     public init() {}
 
     public func canHandle(_ context: MetadataContext) -> Bool {
-        let make = context.dictionary(kCGImagePropertyTIFFDictionary)[kCGImagePropertyTIFFMake as String] as? String
-        return make == "Apple"
+        context.dictionary(kCGImagePropertyExifDictionary)[kCGImagePropertyExifSubjectArea as String] != nil
     }
 
     public func contribute(to metadata: inout PhotoMetadata, context: MetadataContext) {

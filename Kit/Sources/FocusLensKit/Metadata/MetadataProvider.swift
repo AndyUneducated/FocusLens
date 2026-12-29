@@ -65,7 +65,7 @@ public struct MetadataRegistry: Sendable {
         ImageIOProvider(),
         ExifOffsetProvider(),
         SonyMakerNoteProvider(),
-        AppleSubjectAreaProvider(),
+        SubjectAreaProvider(),
     ])
 
     public func read(_ url: URL) -> PhotoMetadata {

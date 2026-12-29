@@ -166,6 +166,7 @@ def scenario_info():
     check(m["camera"] == "Sony ILCE-7RM5" and "24-70" in m["lens"], "Sony camera and lens")
     check(m["bitDepth"] == 10 and m["isRAW"] is True, "pair reports 10-bit rendering backed by RAW")
     check("sony-makernote" in m["sources"], "Sony provider contributed")
+    check("exif-subject-area" in s["heic"]["metadata"]["sources"], "subject-area provider contributed for the iPhone")
     check(s["floating"]["settings"]["panelMode"] == "floating", "panel can float")
     check(s["collapsed"]["settings"]["collapsed"] == ["color", "device", "file", "pixels"], "sections collapse")
     check(s["reordered"]["settings"]["sectionOrder"][:4] == ["exposure", "time", "histogram", "focus"], "sections reorder")
@@ -260,8 +261,101 @@ def scenario_analysis():
     check(s["heic"]["sharpness"]["columns"] == 4284 // 32, "portrait sharpness map follows the orientation")
 
 
+def scenario_keyboard():
+    """Keyboard: arrows browse, single letters toggle overlays, Cmd-I and Cmd-T toggle panel and filmstrip."""
+    s = run("keyboard", [
+        WINDOW,
+        {"open": sample("DSC01502.HIF")}, {"wait": True}, {"sleep": 0.5},
+        {"key": "right"}, {"wait": True}, {"state": "right"},
+        {"key": "right"}, {"wait": True}, {"state": "right2"},
+        {"key": "left"}, {"wait": True}, {"state": "left"},
+        {"key": "space"}, {"wait": True}, {"state": "space"},
+        {"key": "f"}, {"key": "h"}, {"key": "b"}, {"key": "s"}, {"wait": True}, {"state": "toggled"},
+        {"key": "z"}, {"wait": True}, {"sleep": 0.3}, {"state": "zoomed"},
+        {"key": "z"}, {"key": "cmd-i"}, {"key": "cmd-t"}, {"sleep": 0.3}, {"state": "chrome"},
+    ])
+    if not s:
+        return
+    check(s["right"]["index"] == 1, "right arrow goes to the next photo")
+    check(s["right2"]["index"] == 2, "right arrow again")
+    check(s["left"]["index"] == 1, "left arrow goes back")
+    check(s["space"]["index"] == 2, "space goes forward")
+    o = s["toggled"]["overlays"]
+    check(o == {"focus": False, "highlights": True, "shadows": True, "sharpness": True, "actualSize": False},
+          f"F, H, B, S toggle the overlays: {o}")
+    check(s["zoomed"]["zoomPercent"] == 100, "Z zooms to 100 %")
+    c = s["chrome"]
+    check(c["zoomPercent"] < 100 and c["settings"]["showPanel"] is False and c["settings"]["showFilmstrip"] is False,
+          "Z again fits; Cmd-I and Cmd-T hide the panel and the filmstrip")
+
+
+def scenario_speed():
+    """Speed: cold opens of every format, prefetched neighbours, and rapid key presses."""
+    # Cold: one fresh launch per format, so nothing is cached or prefetched.
+    print("    cold open in a fresh launch, milliseconds:")
+    for name in NAMES:
+        cold = run(f"speed-cold-{name.split('.')[-1].lower()}", [
+            WINDOW, {"setting": {"mergePairs": False}}, {"open": sample(name)}, {"wait": True}, {"state": "cold"},
+        ])
+        if not cold:
+            continue
+        t = cold["cold"]["timings"]
+        print(f"      {name:14s} first picture {t.get('firstPaintMs', -1):5.0f}   full quality {t.get('displayMs', -1):5.0f}   info {t.get('metadataMs', -1):4.0f}")
+        check(t.get("firstPaintMs", 9999) < 500, f"{name}: something on screen within 0.5 s")
+        check(t.get("displayMs", 9999) < 2500, f"{name}: full quality within 2.5 s")
+    steps = [WINDOW, {"setting": {"mergePairs": False}}, {"open": sample(NAMES[0])}, {"wait": True}, {"sleep": 2.5}]
+    for i in range(1, 4):
+        steps += [{"key": "right"}, {"wait": True}, {"state": f"warm-{i}"}, {"sleep": 1.5}]
+    # Hammer the arrow keys without waiting, as someone flicking through a shoot does.
+    steps += [{"key": "left"}] * 3 + [{"key": "right"}] * 3 + [{"key": "left"}] * 2 + [{"wait": True}, {"state": "burst"}]
+    s = run("speed", steps)
+    if not s:
+        return
+    for i in range(1, 4):
+        t = s[f"warm-{i}"]["timings"]
+        check(t.get("servedFromCache") is True and t.get("firstPaintMs", 99) < 5, f"arrow press {i}: instant from prefetch")
+    check(s["burst"]["index"] == 1, f"rapid presses land on the right photo (index {s['burst']['index']})")
+    check(s["burst"]["quality"] >= 2, "and the final photo is fully loaded")
+
+
+def scenario_demo():
+    """Synthetic photos: every overlay on a scene with known content. Also renders the README screenshots."""
+    demo = os.path.join(OUT, "demo")
+    if not os.path.exists(os.path.join(demo, "DEMO_0003.HEIC")):
+        subprocess.run(["swift", os.path.join(ROOT, "scripts", "make-demo-photos.swift"), demo], check=True, capture_output=True)
+    first = os.path.join(demo, "DEMO_0001.HEIC")
+    s = run("demo", [
+        {"resize": [1480, 940]}, {"setting": {"language": "english", "collapsed": ["color", "file", "device"]}},
+        {"open": first}, {"wait": True}, {"sleep": 0.6}, {"state": "overview"}, {"snapshot": "overview"},
+        {"set": {"showSharpness": True}}, {"wait": True}, {"sleep": 0.4}, {"state": "sharpness"}, {"snapshot": "sharpness"},
+        {"set": {"showSharpness": False, "showHighlights": True, "showShadows": True}}, {"sleep": 0.4}, {"snapshot": "clipping"},
+        {"set": {"showHighlights": False, "showShadows": False, "isActualSize": True}}, {"wait": True}, {"sleep": 0.4},
+        {"snapshot": "actual-size"}, {"set": {"isActualSize": False}},
+        {"setting": {"panelMode": "floating", "language": "chinese", "collapsed": ["color", "file", "device", "pixels"]}},
+        {"set": {"showSharpness": True}}, {"action": "last"}, {"wait": True}, {"sleep": 0.6}, {"snapshot": "floating-chinese"},
+        {"state": "last"},
+    ], timeout=300)
+    if not s:
+        return
+    m = s["overview"]["metadata"]
+    check((m["shutter"], m["aperture"], m["iso"], m["program"]) == ("1/200", "f/2.8", 100, "A"), "demo exposure values")
+    check(m["captureTime"] == "2026-06-14 20:21:07" and m["utcOffsetSeconds"] == -25200, "demo capture time and zone")
+    check(m["focus"]["precision"] == "approximate" and "exif-subject-area" in m["sources"], "generic subject area gives a focus region")
+    check("gps" in m, "demo location")
+    c = s["overview"]["clipping"]
+    check(0.005 < c["highlights"] < 0.2, f"the sun is clipped ({c['highlights']:.3f})")
+    check(0.02 < c["shadows"] < 0.5, f"the foreground is crushed ({c['shadows']:.3f})")
+    sharp = s["sharpness"]["sharpness"]
+    check(sharp.get("detailAtFocus", 0) > 0.5, f"the subject is sharp ({sharp.get('detailAtFocus')})")
+    check(sharp["texturedFraction"] < 0.8, "the smooth sky is reported as untextured, not blurred")
+    check(s["last"]["index"] == 2, "three demo photos")
+
+
 SCENARIOS = {
+    "demo": scenario_demo,
     "browse": scenario_browse,
+    "speed": scenario_speed,
+    "keyboard": scenario_keyboard,
     "info": scenario_info,
     "focus": scenario_focus_copy,
     "analysis": scenario_analysis,
@@ -275,15 +369,15 @@ def main():
         i = args.index("--app")
         APP = os.path.abspath(args[i + 1])
         del args[i:i + 2]
-    missing = [n for n in NAMES if not os.path.exists(sample(n))]
-    if missing:
-        print(f"SKIP: sample files missing from {SAMPLES}: {', '.join(missing)}")
-        return 0
     if not os.path.exists(APP):
         print(f"App not built at {APP}. Run scripts/build.sh first.")
         return 2
+    missing = [n for n in NAMES if not os.path.exists(sample(n))]
     selected = args or list(SCENARIOS)
     for name in selected:
+        if missing and name != "demo":
+            print(f"[{name}] SKIPPED: sample files missing from {SAMPLES}: {', '.join(missing)}")
+            continue
         print(f"[{name}] {SCENARIOS[name].__doc__.strip()}")
         SCENARIOS[name]()
     print(f"\n{checks - len(failures)} / {checks} checks passed")

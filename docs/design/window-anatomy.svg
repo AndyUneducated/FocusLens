@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 560" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">
+  <title>FocusLens window anatomy</title>
+  <rect width="960" height="560" rx="16" fill="#0e1014"/>
+  <rect x="40" y="40" width="640" height="440" rx="12" fill="#17191e" stroke="#2c3038"/>
+  <rect x="40" y="40" width="640" height="38" rx="12" fill="#1f2228"/>
+  <circle cx="60" cy="59" r="5" fill="#4a4f59"/><circle cx="76" cy="59" r="5" fill="#4a4f59"/><circle cx="92" cy="59" r="5" fill="#4a4f59"/>
+  <text x="112" y="56" fill="#e6e8ec" font-size="11" font-weight="600">DSC01502</text>
+  <text x="112" y="69" fill="#8b919c" font-size="9">1 / 86 · ARW + HIF</text>
+  <g font-size="9" fill="#c9ced6">
+    <rect x="236" y="48" width="62" height="22" rx="11" fill="#30343c"/><text x="246" y="62">Focus Point</text>
+    <text x="306" y="62">Sharp Areas</text><text x="366" y="62">Highlights</text><text x="418" y="62">Shadows</text><text x="462" y="62">100%</text>
+    <rect x="598" y="48" width="48" height="22" rx="11" fill="#262a31"/><text x="606" y="62">Copy To</text>
+  </g>
+  <rect x="40" y="78" width="452" height="354" fill="#0b0c0f"/>
+  <rect x="62" y="104" width="408" height="272" rx="3" fill="#23303f"/>
+  <path d="M62 300 L150 250 L230 290 L320 240 L470 300 L470 376 L62 376 Z" fill="#1a2430"/>
+  <circle cx="380" cy="170" r="26" fill="#f2c36b"/>
+  <g fill="none" stroke="#4df29a" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M150 262 h-12 v12 M186 262 h12 v12 M150 322 h-12 v-12 M186 322 h12 v-12"/>
+  </g>
+  <circle cx="60" cy="255" r="11" fill="#1f2228" stroke="#3a3f48"/><text x="56.500" y="259" fill="#c9ced6" font-size="11">‹</text>
+  <circle cx="472" cy="255" r="11" fill="#1f2228" stroke="#3a3f48"/><text x="469" y="259" fill="#c9ced6" font-size="11">›</text>
+  <rect x="492" y="78" width="188" height="354" fill="#1c1e23"/>
+  <g font-size="8" fill="#8b919c" font-weight="600">
+    <text x="504" y="98">▾ CAPTURE TIME</text><text x="504" y="146">▾ EXPOSURE</text><text x="504" y="238">▾ FOCUS</text>
+    <text x="504" y="290">▾ HISTOGRAM</text><text x="504" y="358">▸ DEVICE</text><text x="504" y="380">▸ PIXELS</text><text x="504" y="402">▸ FILE</text>
+  </g>
+  <text x="504" y="118" fill="#f1f3f6" font-size="14" font-weight="600">2026-12-22 22:43:56</text>
+  <text x="504" y="130" fill="#8b919c" font-size="8">Tuesday · UTC−08:00</text>
+  <rect x="556" y="138" width="13" height="11" rx="3" fill="none" stroke="#8b919c"/><text x="559" y="147" fill="#e6e8ec" font-size="8" font-weight="700">M</text>
+  <g fill="#f1f3f6" font-size="19" font-weight="600"><text x="504" y="178">1/25</text><text x="592" y="178">f/5</text><text x="504" y="216">400</text><text x="592" y="216">24</text></g>
+  <g fill="#8b919c" font-size="8"><text x="504" y="158">Shutter</text><text x="592" y="158">Aperture</text><text x="504" y="196">ISO</text><text x="592" y="196">Focal Length</text></g>
+  <text x="504" y="254" fill="#e6e8ec" font-size="9">Focus frame recorded by the camera</text>
+  <text x="504" y="268" fill="#8b919c" font-size="8">bottom left · Single AF · Sharpness 92%</text>
+  <rect x="504" y="298" width="164" height="34" rx="4" fill="#111317"/>
+  <path d="M504 332 L512 306 L530 322 L560 326 L600 328 L640 330 L664 322 L668 332 Z" fill="#c9ced6" opacity="0.8"/>
+  <text x="620" y="358" fill="#c9ced6" font-size="8">ILCE-7RM5</text><text x="620" y="380" fill="#c9ced6" font-size="8">9504 × 6336</text><text x="610" y="402" fill="#c9ced6" font-size="8">75.8 + 14.1 MB</text>
+  <rect x="40" y="432" width="640" height="48" fill="#14161a"/>
+  <g><rect x="52" y="440" width="48" height="32" rx="4" fill="#23303f" stroke="#3b82f6" stroke-width="2"/><rect x="106" y="440" width="48" height="32" rx="4" fill="#2a2f37"/><rect x="160" y="440" width="48" height="32" rx="4" fill="#2a2f37"/><rect x="214" y="440" width="48" height="32" rx="4" fill="#2a2f37"/><rect x="268" y="440" width="48" height="32" rx="4" fill="#2a2f37"/></g>
+  <g font-size="12" fill="#e6e8ec">
+    <g stroke="#4b5563" stroke-width="1" fill="none"><path d="M680 59 H720"/><path d="M168 292 C 300 520, 600 520, 720 505" /><path d="M680 150 H720"/><path d="M680 300 H720"/><path d="M680 456 H720"/><path d="M472 255 C 560 236, 660 232, 720 232"/></g>
+    <text x="728" y="55" font-weight="600">Toolbar</text><text x="728" y="71" fill="#8b919c" font-size="10">overlay toggles, Copy To, panel, settings</text>
+    <text x="728" y="146" font-weight="600">Info panel</text><text x="728" y="162" fill="#8b919c" font-size="10">docked here, or floating over the photo</text>
+    <text x="728" y="228" font-weight="600">Same-window browsing</text><text x="728" y="244" fill="#8b919c" font-size="10">← → walk the folder; neighbours prefetched</text>
+    <text x="728" y="296" font-weight="600">Sections</text><text x="728" y="312" fill="#8b919c" font-size="10">collapse to a one-line summary,</text><text x="728" y="326" fill="#8b919c" font-size="10">drag a header to reorder</text>
+    <text x="728" y="452" font-weight="600">Filmstrip</text><text x="728" y="468" fill="#8b919c" font-size="10">optional; a RAW + HEIF pair is one cell</text>
+    <text x="728" y="501" font-weight="600">Focus frame</text><text x="728" y="517" fill="#8b919c" font-size="10">brackets = exact, dashed = approximate</text>
+  </g>
+</svg>

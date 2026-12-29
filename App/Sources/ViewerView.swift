@@ -129,13 +129,13 @@ struct ViewerView: View {
             OverlayToggle(isOn: $model.showSharpness, title: lang.text(.sharpness), symbol: "wand.and.rays", key: "S",
                           busy: model.isAnalysingSharpness)
             OverlayToggle(isOn: $model.showHighlights, title: lang.text(.highlights), symbol: "sun.max", key: "H")
-            OverlayToggle(isOn: $model.showShadows, title: lang.text(.shadows), symbol: "moon", key: "D")
+            OverlayToggle(isOn: $model.showShadows, title: lang.text(.shadows), symbol: "moon", key: "B")
             OverlayToggle(isOn: $model.isActualSize, title: lang.text(.actualSize), symbol: "plus.magnifyingglass", key: "Z")
         }
         ToolbarItemGroup(placement: .primaryAction) {
             Button { model.copyCurrent() } label: { Label(lang.text(.copyTo), systemImage: "square.on.square") }
                 .labelStyle(.titleAndIcon)
-                .help("\(lang.text(.copyTo)) \(settings.copyDestination.lastPathComponent)  (⌘D)")
+                .help("\(lang.text(.copyTo)) \(settings.copyDestination.lastPathComponent)  (⇧⌘C)")
                 .disabled(model.current == nil)
             Toggle(isOn: $settings.showPanel) { Label(lang.text(.info), systemImage: "sidebar.right") }
                 .help("\(lang.text(.toggleInfo))  (⌘I)")

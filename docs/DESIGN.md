@@ -1,0 +1,221 @@
+# FocusLens design
+
+This document records what FocusLens is for, the decisions behind it, and the alternatives that
+were weighed. It is written so that someone new to the project can extend it without re-deriving
+the reasoning.
+
+## Intent
+
+After a shoot, the photographer sits down with a folder of new files (Sony ARW + HIF pairs, iPhone
+HEIC and ProRAW) and has to judge each frame: is it sharp, did focus land where intended, is the
+exposure within what the file can hold. The stock macOS viewer opens a window per file and shows
+almost none of what that judgement needs.
+
+FocusLens is a **single-photo inspector**: one photo on screen, its facts beside it, analysis laid
+over it, and the next photo one key press away in the same window.
+
+## Goals
+
+1. **Open fast and browse fast.** Something on screen within a few hundred milliseconds for any
+   format; a neighbouring photo instantly.
+2. **Capture time first.** It is the fact the owner values most, so it is the most prominent text.
+3. **Exposure at a glance.** Shutter, aperture, ISO and focal length in large type, plus the mode
+   dial letter.
+4. **Show where focus was, and whether it is sharp there.**
+5. **Show clipped highlights and shadows, and say which are beyond recovery.**
+6. **Stay extensible.** More kinds of information will be added; adding one must not require
+   touching unrelated code.
+7. **English by default, Simplified Chinese supported**, switchable without a restart.
+
+## Non-goals
+
+- Editing, rating, tagging or organising photos. FocusLens is not a library manager.
+- Marking photos as keepers or rejects. The only outward action is *Copy To*.
+- Distribution through the App Store. It is a personal tool, built from source.
+
+## Anti-goals
+
+Things that would make FocusLens a failure even if every feature worked:
+
+- **Changing a photo, or leaving anything behind in a photo folder.** No sidecars, no thumbnail
+  databases, no cache folders, no changed modification dates. This is enforced by tests that
+  fingerprint the folder before and after every scenario.
+- **Claiming more than the data supports.** An approximate focus area must not be drawn like an
+  exact focus frame. A textureless area must not be called blurred. A file without RAW data must
+  not be told which highlights are recoverable.
+- **Nagging.** No warning colours by default. The hand-holding guide for the shutter speed is a
+  tooltip and nothing more.
+
+## Constraints
+
+- macOS 15 or later, Apple silicon, built with Xcode and XcodeGen.
+- No runtime dependencies to install. Third-party code is vendored and compiled with the project.
+- The photos are private; nothing derived from them may enter the repository. Public screenshots
+  come from synthetic photos.
+
+## Approaches considered
+
+| Approach | Verdict | Why |
+| --- | --- | --- |
+| **Native Swift, Apple frameworks, own maker-note parsing** | **Chosen** | Fastest launch and decode, system RAW support that follows new cameras, no dependencies. The cost is one provider per camera brand for vendor-specific data. |
+| Native shell + bundled ExifTool for all metadata | Deferred | Best coverage of fields and brands, but adds a process launch per photo and an external program inside the app. The provider pipeline leaves a slot for it. |
+| Electron / Tauri web shell | Rejected | Slow start and weak RAW decoding, both in direct conflict with goal 1. |
+| Cross-platform toolkit | Rejected | Only macOS is needed; a toolkit would cost native decoding and feel. |
+
+Two later decisions refined the chosen approach:
+
+- **LibRaw for sensor truth.** The plan was to judge unrecoverable highlights from Apple's RAW
+  engine. An experiment showed it only yields white-balanced, colour-matrixed values, in which the
+  saturation level differs per channel and cannot be read off reliably. LibRaw exposes the
+  undemosaiced values and the saturation level, so it is vendored (79 source files, no further
+  dependencies) and used for that one purpose. ImageIO still does all display decoding.
+- **Multi-scale sharpness instead of contrast.** The first implementation scored local Laplacian
+  energy. On real photos it lit up bright signs and ignored everything else, because it measured
+  contrast. It was replaced by a ratio of detail energy at two scales, calibrated by blurring real
+  files by known amounts (see below).
+
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph UI["App"]
+        VM["ViewerModel"]
+        V["Views"]
+        CV["CanvasView"]
+    end
+    subgraph K["FocusLensKit"]
+        L["Library"]
+        MD["Metadata"]
+        IM["Imaging"]
+        AN["Analysis"]
+    end
+    V --> VM
+    CV --> VM
+    VM --> L & MD & IM & AN
+```
+
+- **FocusLensKit** holds every decision that can be tested without a window. It never imports
+  SwiftUI or AppKit.
+- **ViewerModel** is the single source of truth for the window. Views read it; background work
+  writes to it on the main actor, guarded by a generation token so results for a photo the user
+  has already left are dropped.
+- **CanvasView** is an AppKit view backed by Core Animation layers: the photo, the analysis masks
+  and the focus frame. Zoom and pan are layer geometry, so they cost nothing per frame.
+
+### Metadata providers
+
+`PhotoMetadata` is a plain value. `MetadataRegistry` runs an ordered list of providers over a
+`MetadataContext` (the file's ImageIO properties and, lazily, its memory-mapped TIFF/EXIF
+structure). Each provider adds or refines fields.
+
+| Provider | Contributes | Why it exists |
+| --- | --- | --- |
+| `ImageIOProvider` | time, exposure, camera, pixels, colour, GPS; derives a UTC offset from the GPS clock when no offset tag is present | Works for every format macOS can open |
+| `ExifOffsetProvider` | `OffsetTimeOriginal` read from the TIFF structure | ImageIO drops the tag for ARW and DNG although the camera wrote it |
+| `SonyMakerNoteProvider` | exact focus frame (`FocusLocation`, `FocusFrameSize`), focus mode, AF area, tracking, stabiliser | ImageIO does not expose Sony's maker note at all |
+| `SubjectAreaProvider` | approximate focus area from EXIF `SubjectArea` | What iPhones and some other cameras record |
+
+To add information: write a provider, append it to `MetadataRegistry.standard`, and either fill an
+existing field or append an `ExtraSection` (free-form rows that need no model change).
+
+For a RAW + rendered pair the rendered file is read first and the RAW fills the gaps. Whichever
+file knows the exact focus frame wins over an approximate one.
+
+### Loading pipeline
+
+1. Whatever is already in the memory cache goes on screen in the same run-loop turn.
+2. Otherwise the embedded preview is decoded first, then a screen-size rendition replaces it.
+3. Metadata, and the tonal analysis on a 1400 px copy, run alongside.
+4. The photos at ±1 and ±2 are decoded on a lower-priority queue.
+5. Full resolution is decoded only when 100% zoom or the sharpness map asks for it.
+6. RAW sensor analysis runs on its own serial queue so it never delays a picture.
+
+All caches are `NSCache` instances bounded by a share of physical memory. Nothing is written to
+disk.
+
+## Analysis methods
+
+### Focus frame
+
+Sony stores the focus frame centre and size in sensor pixels. FocusLens normalises them, applies
+the EXIF orientation, and clamps to the image. The frame is drawn as corner brackets. EXIF
+`SubjectArea` is a region the camera metered and focused within; it is drawn as a dashed rounded
+rectangle and labelled approximate.
+
+### Sharpness
+
+For every 32 × 32 pixel cell of the full-resolution luminance:
+
+- `E1`: mean squared 3 × 3 Laplacian at pixel scale.
+- `E4`: the same after two 2 × 2 box reductions.
+- Noise: the 10th percentile of `E1` across the frame approximates pure noise energy. It is
+  subtracted from `E1`, and one sixteenth of it from `E4` (averaging 4 × 4 pixels divides noise
+  variance by 16).
+- Texture gate: if `E4` does not rise clearly above its noise share, the cell is *unknown*.
+- Score: `E1 / E4` mapped on a logarithmic scale spanning a factor of 8. The top of the scale
+  follows the best detail in the frame but is bounded to 0.10–0.40, so a frame with nothing sharp
+  cannot promote its blur to "sharp".
+
+Calibration, measured on the textured cells of real files blurred by a Gaussian of known σ:
+
+| | as shot | σ 0.7 | σ 1.0 | σ 1.5 | σ 2.5 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| iPhone HEIC, `E1 / E4` | 0.086 | 0.037 | 0.025 | 0.015 | 0.010 |
+| Sony 60 MP HEIF, `E1 / E4` | 0.24–0.36 | | | 0.015–0.06 | |
+
+Known limits: a uniformly textured frame has no flat area to learn the noise level from, so its
+scores read a little low; in-camera sharpening and noise reduction shift the absolute ratio, which
+is why the scale adapts per frame.
+
+### Clipping
+
+Rendered image: a pixel is a clipped highlight when any channel is at least 253 of 255, and a
+crushed shadow when every channel is at most 2.
+
+Sensor (Bayer RAW only): cells of 4 × 4 photosites over the camera's own crop. A cell is saturated
+when a photosite reaches 99% of the maker's linear maximum; it is lost in noise when its mean
+signal above black is more than 12 stops below saturation. The map is rotated to display
+orientation and combined with the rendered analysis to colour each clipped area as unrecoverable or
+recoverable.
+
+The 12-stop rule is a heuristic and is described as such in the app's documentation.
+
+## Interface decisions
+
+Made with the owner during design review:
+
+- One window; arrow keys browse the folder.
+- Capture time on top, in the largest text.
+- Exposure as four large numbers without gauges or bars; the mode dial letter beside the title.
+- The panel exists once and can be docked or floating; there is no separate status strip.
+- Every section collapses and can be reordered by dragging; both are remembered.
+- A single *Copy To* button with the destination chosen in Settings (default: Desktop).
+- RAW + rendered pairs merge by default, switchable in Settings.
+- No tagging or rating.
+
+Made by the implementer, open to change:
+
+- A collapsed section shows a one-line summary of its content.
+- 100% zoom from the toolbar centres on the exact focus frame when one exists.
+- The Location section is hidden for photos without GPS.
+- Dark appearance throughout, as is usual for photo tools.
+- `B` toggles Shadows (the `D` key did not reach menu shortcuts reliably during testing).
+- Copying a pair copies both files and keeps a shared base name; a clash appends " 2", " 3", ….
+- Copying into the photo's own folder is refused.
+
+## Testing strategy
+
+- **Unit tests** cover parsing (including truncated input), orientation maths, pairing, copying,
+  and each analysis on synthetic images with known properties (blur falls monotonically, contrast
+  does not matter, flat is unknown, noise is not sharp).
+- **Real-file tests** assert known values of four private sample files and skip when absent.
+- **End-to-end tests** drive the real app through scripted sessions and assert on its state and on
+  the untouched photo folder. Window snapshots are kept for visual review.
+
+## What is left open
+
+- Focus frames for cameras other than Sony.
+- A depth-of-field estimate; it needs the focus distance, which has not been verified in the
+  sample files.
+- Sensor-level analysis for linear DNG.
+- HDR rendering of gain-map photos; they are currently shown in SDR.

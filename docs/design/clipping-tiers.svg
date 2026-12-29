@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 330" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', Arial, sans-serif">
+  <title>Two tiers of clipping</title>
+  <rect width="960" height="330" rx="16" fill="#0e1014"/>
+  <text x="32" y="40" fill="#f1f3f6" font-size="16" font-weight="600">Clipping in two tiers: what this file shows, and what the sensor recorded</text>
+  <g font-size="12">
+    <rect x="32" y="64" width="270" height="110" rx="10" fill="#1b1f27" stroke="#2f3642"/>
+    <text x="48" y="90" fill="#e6e8ec" font-weight="600">Rendered image (HEIF / JPEG / HEIC)</text>
+    <text x="48" y="112" fill="#8b919c" font-size="11">highlight: any channel ≥ 253 of 255</text><text x="48" y="130" fill="#8b919c" font-size="11">shadow: every channel ≤ 2</text>
+    <text x="48" y="156" fill="#c9ced6" font-size="11">always available</text>
+    <rect x="32" y="190" width="270" height="110" rx="10" fill="#1b1f27" stroke="#2f3642"/>
+    <text x="48" y="216" fill="#e6e8ec" font-weight="600">RAW sensor data (via LibRaw)</text>
+    <text x="48" y="238" fill="#8b919c" font-size="11">highlight: a photosite at saturation</text><text x="48" y="256" fill="#8b919c" font-size="11">shadow: signal &gt; 12 stops below it</text>
+    <text x="48" y="282" fill="#c9ced6" font-size="11">Bayer RAW only (not ProRAW)</text>
+    <g stroke="#6b7280" stroke-width="1.5" fill="none"><path d="M302 119 H360"/><path d="M302 245 H360"/><path d="M360 119 V245"/><path d="M360 182 H410"/></g>
+    <rect x="410" y="64" width="518" height="236" rx="10" fill="#14161a" stroke="#2f3642"/>
+    <text x="430" y="92" fill="#e6e8ec" font-weight="600">What the overlay shows</text>
+    <rect x="430" y="112" width="18" height="18" rx="4" fill="#eb1f2e"/><text x="460" y="126" fill="#f1f3f6">Highlights · unrecoverable</text><text x="660" y="126" fill="#8b919c" font-size="11">saturated on the sensor</text>
+    <rect x="430" y="146" width="18" height="18" rx="4" fill="#e69614" opacity="0.75"/><text x="460" y="160" fill="#f1f3f6">Highlights · recoverable</text><text x="660" y="160" fill="#8b919c" font-size="11">white here, intact in the RAW</text>
+    <rect x="430" y="180" width="18" height="18" rx="4" fill="#9a2df5"/><text x="460" y="194" fill="#f1f3f6">Shadows · lost in noise</text><text x="660" y="194" fill="#8b919c" font-size="11">below the sensor’s noise floor</text>
+    <rect x="430" y="214" width="18" height="18" rx="4" fill="#3db8ff" opacity="0.6"/><text x="460" y="228" fill="#f1f3f6">Shadows · recoverable</text><text x="660" y="228" fill="#8b919c" font-size="11">black here, liftable from the RAW</text>
+    <text x="430" y="266" fill="#8b919c" font-size="11">Without RAW data FocusLens only says “clipped in this file” and makes no claim</text>
+    <text x="430" y="282" fill="#8b919c" font-size="11">about recoverability.</text>
+  </g>
+</svg>

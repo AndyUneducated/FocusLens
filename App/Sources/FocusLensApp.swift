@@ -24,7 +24,7 @@ struct FocusLensApp: App {
         .commands {
             CommandGroup(replacing: .newItem) {
                 Button(lang.text(.openMenu)) { model.showOpenPanel() }.keyboardShortcut("o")
-                Button(lang.text(.copyTo)) { model.copyCurrent() }.keyboardShortcut("d")
+                Button(lang.text(.copyTo)) { model.copyCurrent() }.keyboardShortcut("c", modifiers: [.command, .shift])
                     .disabled(model.current == nil)
                 Button(lang.text(.showInFinder)) {
                     if let urls = model.current?.allURLs { NSWorkspace.shared.activateFileViewerSelecting(urls) }
@@ -48,7 +48,7 @@ struct FocusLensApp: App {
                 Toggle(lang.text(.focusPoint), isOn: $model.showFocus).keyboardShortcut("f", modifiers: [])
                 Toggle(lang.text(.sharpness), isOn: $model.showSharpness).keyboardShortcut("s", modifiers: [])
                 Toggle(lang.text(.highlights), isOn: $model.showHighlights).keyboardShortcut("h", modifiers: [])
-                Toggle(lang.text(.shadows), isOn: $model.showShadows).keyboardShortcut("d", modifiers: [])
+                Toggle(lang.text(.shadows), isOn: $model.showShadows).keyboardShortcut("b", modifiers: [])
                 Toggle(lang.text(.zoomActual), isOn: $model.isActualSize).keyboardShortcut("z", modifiers: [])
                 Divider()
                 Toggle(lang.text(.toggleInfo), isOn: $settings.showPanel).keyboardShortcut("i")

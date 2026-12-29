@@ -94,6 +94,9 @@ enum E2ERunner {
                     frame.origin = CGPoint(x: screen.visibleFrame.minX + 40, y: screen.visibleFrame.maxY - frame.height - 40)
                 }
                 window.setFrame(frame, display: true)
+            } else if let key = step["key"] as? String {
+                try press(key)
+                try await Task.sleep(for: .milliseconds(60))
             } else if let seconds = step["sleep"] as? Double {
                 try await Task.sleep(for: .milliseconds(Int(seconds * 1000)))
             } else if let path = step["snapshot"] as? String {
@@ -108,6 +111,27 @@ enum E2ERunner {
             }
         }
         exit(0)
+    }
+
+    /// Sends a real key-down event through the application, exercising the menu shortcuts.
+    private static func press(_ key: String) throws {
+        let table: [String: (String, UInt16, NSEvent.ModifierFlags)] = [
+            "right": (String(UnicodeScalar(NSRightArrowFunctionKey)!), 124, [.function, .numericPad]),
+            "left": (String(UnicodeScalar(NSLeftArrowFunctionKey)!), 123, [.function, .numericPad]),
+            "space": (" ", 49, []),
+            "f": ("f", 3, []), "s": ("s", 1, []), "h": ("h", 4, []), "d": ("d", 2, []), "b": ("b", 11, []), "z": ("z", 6, []),
+            "cmd-i": ("i", 34, [.command]), "cmd-t": ("t", 17, [.command]),
+        ]
+        guard let (characters, code, flags) = table[key], let window = viewerWindow,
+              let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
+                                           timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                                           context: nil, characters: characters, charactersIgnoringModifiers: characters,
+                                           isARepeat: false, keyCode: code) else {
+            throw ScriptError(description: "cannot press \(key)")
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+        NSApp.sendEvent(event)
     }
 
     private static var viewerWindow: NSWindow? {
