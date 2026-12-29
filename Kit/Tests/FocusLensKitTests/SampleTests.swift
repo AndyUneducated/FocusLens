@@ -102,8 +102,10 @@ final class SampleTests: XCTestCase {
     }
 
     func testSensorClippingFromSonyRAW() throws {
+        // Resolve the sample first: a skip thrown inside an assertion's argument counts as an error.
+        let url = try sample("DSC01502.ARW")
         let started = Date()
-        let map = try XCTUnwrap(SensorAnalyzer.clipMap(rawURL: try sample("DSC01502.ARW")))
+        let map = try XCTUnwrap(SensorAnalyzer.clipMap(rawURL: url))
         print("sensor map \(map.width)x\(map.height) in \(Int(Date().timeIntervalSince(started) * 1000)) ms")
         XCTAssertEqual(map.width, 9504 / 4)
         XCTAssertEqual(map.height, 6336 / 4)
@@ -118,11 +120,13 @@ final class SampleTests: XCTestCase {
     }
 
     func testProRAWMakesNoSensorClaim() throws {
-        XCTAssertNil(SensorAnalyzer.clipMap(rawURL: try sample("IMG_4460.DNG")), "a demosaiced linear DNG has no Bayer data")
+        let url = try sample("IMG_4460.DNG")
+        XCTAssertNil(SensorAnalyzer.clipMap(rawURL: url), "a demosaiced linear DNG has no Bayer data")
     }
 
     func testNonRawFileMakesNoSensorClaim() throws {
-        XCTAssertNil(SensorAnalyzer.clipMap(rawURL: try sample("IMG_4536.HEIC")))
+        let url = try sample("IMG_4536.HEIC")
+        XCTAssertNil(SensorAnalyzer.clipMap(rawURL: url))
     }
 
     /// The core promise: looking at photos changes nothing on disk.
