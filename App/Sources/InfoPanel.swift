@@ -548,20 +548,39 @@ struct HistogramView: View {
     }
 }
 
+/// Counts live map views, so tests can tell whether the map engine is loaded.
+@MainActor
+enum MapUsage {
+    static var live = 0
+}
+
 private struct LocationSection: View {
     let gps: GPSInfo
     let lang: AppLanguage
+    @State private var onScreen = false
 
     var body: some View {
         let coordinate = CLLocationCoordinate2D(latitude: gps.latitude, longitude: gps.longitude)
         VStack(alignment: .leading, spacing: 7) {
-            Map(initialPosition: .region(MKCoordinateRegion(center: coordinate, latitudinalMeters: 2500, longitudinalMeters: 2500))) {
-                Marker("", coordinate: coordinate)
+            // The map engine holds a few hundred megabytes while it exists, so it is only created
+            // while this section is expanded and actually on screen, and released when it is not.
+            ZStack {
+                RoundedRectangle(cornerRadius: 8).fill(.black.opacity(0.28))
+                if onScreen {
+                    Map(initialPosition: .region(MKCoordinateRegion(center: coordinate, latitudinalMeters: 2500, longitudinalMeters: 2500))) {
+                        Marker("", coordinate: coordinate)
+                    }
+                    .id("\(gps.latitude),\(gps.longitude)")
+                    .mapStyle(.standard(elevation: .flat))
+                    .onAppear { MapUsage.live += 1 }
+                    .onDisappear { MapUsage.live -= 1 }
+                } else {
+                    Image(systemName: "mappin.and.ellipse").font(.system(size: 20)).foregroundStyle(.tertiary)
+                }
             }
-            .id("\(gps.latitude),\(gps.longitude)")
-            .mapStyle(.standard(elevation: .flat))
             .frame(height: 150)
             .clipShape(RoundedRectangle(cornerRadius: 8))
+            .onScrollVisibilityChange(threshold: 0.05) { visible in onScreen = visible }
             Text(Format.coordinate(gps)).font(.system(size: 12, weight: .medium).monospacedDigit()).textSelection(.enabled)
             KeyValueRow(key: lang.text(.altitude), value: gps.altitude.map { String(format: "%.0f m", $0) })
             KeyValueRow(key: lang.text(.heading), value: gps.direction.map { String(format: "%.0f°", $0) })

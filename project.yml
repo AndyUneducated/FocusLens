@@ -43,6 +43,11 @@ targets:
         CFBundleLocalizations: [en, zh-Hans]
         CFBundleDevelopmentRegion: en
         NSPrincipalClass: NSApplication
+        # Decoding and RAW analysis allocate and free blocks of 100 MB and more. By default the
+        # allocator keeps such freed blocks cached inside the process; switching that cache off
+        # returns them to the system at once (measured: 268 MB -> 108 MB with a 60 MP pair open).
+        LSEnvironment:
+          MallocLargeCache: "0"
         CFBundleDocumentTypes:
           - CFBundleTypeName: Image
             CFBundleTypeRole: Viewer

@@ -237,6 +237,7 @@ enum E2ERunner {
         if let v = model.timings.analysis { t["analysisMs"] = v }
         s["timings"] = t
         s["listingMs"] = model.lastListingMs
+        s["mapsLoaded"] = MapUsage.live
         if let start = SystemMemory.processStartDate(), let first = model.firstPictureDate {
             s["launchToFirstPictureMs"] = first.timeIntervalSince(start) * 1000
         }

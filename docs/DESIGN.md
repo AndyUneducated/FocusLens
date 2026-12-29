@@ -155,6 +155,25 @@ reports memory pressure, every cache is emptied (the picture on screen is kept) 
 stays off until the pressure clears. Opening a photo suspends look-ahead until that photo is fully
 on screen.
 
+Two further measures keep the resting footprint low:
+
+- **The map exists only while it can be seen.** MapKit holds roughly 260 MB while a map view is
+  alive, so the Location section creates one only while it is expanded and scrolled into view,
+  and drops it otherwise.
+- **Freed blocks go back to the system.** Decoding and RAW analysis allocate and free blocks of
+  100 MB and more, and the system allocator keeps such blocks cached inside the process. The app
+  launches with `MallocLargeCache=0` (set through `LSEnvironment` in Info.plist), which returns
+  them at once. `malloc_zone_pressure_relief` was tried first and had no effect on this cache.
+
+Steady memory with one photo open, before and after these two measures:
+
+| Situation | Before | After |
+| --- | ---: | ---: |
+| 60 MP HIF + ARW pair, RAW analysed | 268 MB | 107 MB |
+| 60 MP HIF alone | 201 MB | 112 MB |
+| Photo with GPS, Location section off screen or collapsed | 491 MB | 209 MB |
+| Photo with GPS, map on screen | 489 MB | 455 MB |
+
 Measured on a 64 GB Apple M5 Max, Release build, 16 pairs of 60 MP HIF + ARW:
 
 | Arrow key | Before | After |

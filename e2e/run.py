@@ -28,6 +28,10 @@ SAMPLES = os.path.expanduser(os.environ.get("FOCUSLENS_SAMPLES", "~/Downloads"))
 NAMES = ["DSC01502.ARW", "DSC01502.HIF", "IMG_4460.DNG", "IMG_4536.HEIC"]
 APP = os.path.join(ROOT, "build", "Build", "Products", "Debug", "FocusLens.app")
 
+# The app's Info.plist sets this for normal launches (LSEnvironment); a direct launch of the
+# binary, as the tests do, has to pass it along to behave the same.
+APP_ENV = dict(os.environ, MallocLargeCache="0")
+
 failures = []
 checks = 0
 
@@ -78,7 +82,7 @@ def run(name, steps, timeout=180):
         json.dump({"steps": resolved}, f, indent=1)
     binary = os.path.join(APP, "Contents", "MacOS", "FocusLens")
     started = time.time()
-    proc = subprocess.run([binary, "--e2e", script], cwd=ROOT, capture_output=True, text=True, timeout=timeout)
+    proc = subprocess.run([binary, "--e2e", script], cwd=ROOT, capture_output=True, text=True, timeout=timeout, env=APP_ENV)
     elapsed = time.time() - started
     if proc.returncode != 0:
         failures.append(f"{name}: app exited with {proc.returncode}: {proc.stderr.strip()[-400:]}")
@@ -353,6 +357,20 @@ def scenario_demo():
     check(sharp["texturedFraction"] < 0.8, "the smooth sky is reported as untextured, not blurred")
     check(s["last"]["index"] == 2, "three demo photos")
 
+    # The map engine is only loaded while the Location section is expanded and on screen.
+    m = run("map", [
+        {"resize": [1480, 940]}, {"setting": {"language": "english", "collapsed": ["location"]}},
+        {"open": first}, {"wait": True}, {"sleep": 1.0}, {"state": "collapsed"},
+        {"setting": {"collapsed": ["device", "pixels", "color", "file", "histogram", "focus"]}}, {"sleep": 1.5}, {"state": "visible"},
+        {"setting": {"collapsed": ["location"]}}, {"sleep": 1.0}, {"state": "collapsedAgain"},
+        {"setting": {"collapsed": []}}, {"resize": [1480, 560]}, {"sleep": 1.0}, {"state": "offScreen"},
+    ])
+    if m:
+        check(m["collapsed"]["mapsLoaded"] == 0, "no map while the Location section is collapsed")
+        check(m["visible"]["mapsLoaded"] == 1, "the map loads when the section is expanded and on screen")
+        check(m["collapsedAgain"]["mapsLoaded"] == 0, "collapsing the section releases the map")
+        check(m["offScreen"]["mapsLoaded"] == 0, "an expanded section that is scrolled off screen loads no map")
+
     # A file that cannot be decoded must not leave the previous picture up under its name.
     broken = tempfile.mkdtemp(prefix="focuslens-e2e-broken-")
     try:
@@ -428,7 +446,7 @@ def scenario_scale():
             with open(script, "w") as f:
                 json.dump({"steps": [{"wait": True}, {"state": state}]}, f)
             subprocess.run([os.path.join(APP, "Contents", "MacOS", "FocusLens"), "--e2e", script, "--open", path],
-                           cwd=ROOT, capture_output=True, timeout=120)
+                           cwd=ROOT, capture_output=True, timeout=120, env=APP_ENV)
             with open(state) as f:
                 times.append(json.load(f).get("launchToFirstPictureMs", -1))
         print(f"      {label:16s} " + "  ".join(f"{t:4.0f} ms" for t in times))

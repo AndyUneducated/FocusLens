@@ -8,6 +8,7 @@
 #include <cstring>
 #include <new>
 
+
 int fl_sensor_map_create(const char *path, int block, FLSensorMap *out) {
     if (!path || !out || block < 1) return -1;
     std::memset(out, 0, sizeof(*out));
