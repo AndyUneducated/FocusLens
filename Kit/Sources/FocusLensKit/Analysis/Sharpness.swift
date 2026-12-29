@@ -158,7 +158,11 @@ public enum SharpnessAnalyzer {
                     let a = y * 2 * srcW, b = a + srcW
                     for x in 0..<w {
                         let i = x * 2
-                        dst[y * w + x] = UInt8((Int(src[a + i]) + Int(src[a + i + 1]) + Int(src[b + i]) + Int(src[b + i + 1]) + 2) >> 2)
+                        // Spelled out step by step: one long expression is slow to type-check.
+                        let top: Int = Int(src[a + i]) + Int(src[a + i + 1])
+                        let bottom: Int = Int(src[b + i]) + Int(src[b + i + 1])
+                        let mean: Int = (top + bottom + 2) >> 2
+                        dst[y * w + x] = UInt8(mean)
                     }
                 }
             }
@@ -183,7 +187,9 @@ public enum SharpnessAnalyzer {
                             var x = xStart
                             while x < xEnd {
                                 let i = line + x
-                                let lap = 4 * Int(p[i]) - Int(p[i - 1]) - Int(p[i + 1]) - Int(p[i - w]) - Int(p[i + w])
+                                let horizontal: Int = Int(p[i - 1]) + Int(p[i + 1])
+                                let vertical: Int = Int(p[i - w]) + Int(p[i + w])
+                                let lap: Int = 4 * Int(p[i]) - horizontal - vertical
                                 sum += lap * lap
                                 x += 1
                             }
