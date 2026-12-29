@@ -18,6 +18,15 @@ public func orientRect(_ r: CGRect, exifOrientation: Int) -> CGRect {
     }
 }
 
+/// Clips a normalised rectangle to the picture. Returns `nil` when nothing of it is inside, or
+/// when it is not a finite rectangle (file data is untrusted).
+public func clampedToImage(_ rect: CGRect) -> CGRect? {
+    guard rect.origin.x.isFinite, rect.origin.y.isFinite, rect.width.isFinite, rect.height.isFinite else { return nil }
+    let clipped = rect.intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+    guard !clipped.isNull, !clipped.isEmpty, clipped.width > 0, clipped.height > 0 else { return nil }
+    return clipped
+}
+
 /// Reads the EXIF time-zone tags straight from the TIFF structure.
 /// ImageIO drops them for some RAW formats (Sony ARW among them) although the camera wrote them.
 public struct ExifOffsetProvider: MetadataProvider {
@@ -84,10 +93,13 @@ public struct SonyMakerNoteProvider: MetadataProvider {
                 width: frameW / imageW,
                 height: frameH / imageH
             )
-            focus.frame = orientRect(sensorRect, exifOrientation: metadata.image.orientation)
-                .intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
-            focus.precision = .exact
-            found = true
+            // A frame that lies outside the picture (possible in a cropped export that kept the
+            // original maker note) is no frame at all.
+            if let frame = clampedToImage(orientRect(sensorRect, exifOrientation: metadata.image.orientation)) {
+                focus.frame = frame
+                focus.precision = .exact
+                found = true
+            }
         }
 
         // 0x201B FocusMode
@@ -150,9 +162,9 @@ public struct SubjectAreaProvider: MetadataProvider {
         if area.count == 3 { w = area[2].doubleValue; h = w }            // circle: diameter
         if area.count >= 4 { w = area[2].doubleValue; h = area[3].doubleValue }
         let rect = CGRect(x: (cx - w / 2) / sensorW, y: (cy - h / 2) / sensorH, width: w / sensorW, height: h / sensorH)
+        guard let frame = clampedToImage(orientRect(rect, exifOrientation: metadata.image.orientation)) else { return }
         var focus = metadata.focus ?? FocusInfo()
-        focus.frame = orientRect(rect, exifOrientation: metadata.image.orientation)
-            .intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+        focus.frame = frame
         focus.precision = .approximate
         metadata.focus = focus
     }

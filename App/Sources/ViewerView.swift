@@ -20,6 +20,16 @@ struct ViewerView: View {
                     if settings.showPanel, settings.panelMode == .floating, model.current != nil {
                         FloatingPanel()
                     }
+                    if model.decodeFailed {
+                        VStack(spacing: 10) {
+                            Image(systemName: "exclamationmark.triangle").font(.system(size: 34, weight: .light))
+                            Text(lang.text(.cannotDecode)).font(.system(size: 15, weight: .medium))
+                        }
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(Color(nsColor: NSColor(white: 0.07, alpha: 1)))
+                        .accessibilityIdentifier("decodeFailed")
+                    }
                     navigationArrows
                     OverlayLegend()
                     toastView

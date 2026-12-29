@@ -36,7 +36,10 @@ int fl_sensor_map_create(const char *path, int block, FLSensorMap *out) {
         width = crop.cwidth;
         height = crop.cheight;
     }
-    if (width < block || height < block) {
+    // Fuji SuperCCD files report a rotated geometry that does not describe the raw buffer, and
+    // any file can carry margins that point outside it. Make no claim rather than read past it.
+    if (raw->imgdata.rawdata.ioparams.fuji_width != 0 || left < 0 || top < 0 || width < block || height < block ||
+        left + width > sizes.raw_width || top + height > sizes.raw_height) {
         delete raw;
         return -3;
     }

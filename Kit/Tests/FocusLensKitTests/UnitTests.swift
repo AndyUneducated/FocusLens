@@ -1,4 +1,5 @@
 import CoreGraphics
+import ImageIO
 import XCTest
 @testable import FocusLensKit
 
@@ -46,6 +47,33 @@ final class OrientationTests: XCTestCase {
         let r8 = orientRect(r, exifOrientation: 8)
         XCTAssertEqual(r8.minX, 0.2, accuracy: 1e-9)
         XCTAssertEqual(r8.minY, 0.6, accuracy: 1e-9)
+    }
+}
+
+final class FocusFrameClampTests: XCTestCase {
+    func testFramesOutsideThePictureAreRejected() {
+        XCTAssertNil(clampedToImage(CGRect(x: 1.4, y: 0.2, width: 0.1, height: 0.1)), "fully outside")
+        XCTAssertNil(clampedToImage(CGRect(x: 0.2, y: -0.5, width: 0.1, height: 0.1)))
+        XCTAssertNil(clampedToImage(CGRect(x: Double.nan, y: 0, width: 0.1, height: 0.1)))
+        XCTAssertNil(clampedToImage(CGRect(x: 0.2, y: 0.2, width: 0, height: 0.1)), "empty")
+        let partly = clampedToImage(CGRect(x: 0.9, y: 0.9, width: 0.3, height: 0.3))
+        XCTAssertEqual(partly?.maxX ?? 0, 1, accuracy: 1e-9)
+        XCTAssertEqual(partly?.width ?? 0, 0.1, accuracy: 1e-9)
+    }
+
+    func testSubjectAreaOutsideACroppedImageGivesNoFocus() throws {
+        // A 200x100 picture whose EXIF still points at (4000, 3000) from the uncropped original.
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("fl-\(UUID().uuidString).jpg")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let ctx = CGContext(data: nil, width: 200, height: 100, bitsPerComponent: 8, bytesPerRow: 0,
+                            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+        let dest = try XCTUnwrap(CGImageDestinationCreateWithURL(url as CFURL, "public.jpeg" as CFString, 1, nil))
+        let exif: [CFString: Any] = [kCGImagePropertyExifSubjectArea: [4000, 3000, 500, 500],
+                                     kCGImagePropertyExifPixelXDimension: 200, kCGImagePropertyExifPixelYDimension: 100]
+        CGImageDestinationAddImage(dest, ctx.makeImage()!, [kCGImagePropertyExifDictionary: exif] as CFDictionary)
+        XCTAssertTrue(CGImageDestinationFinalize(dest))
+        let m = MetadataRegistry.standard.read(url)
+        XCTAssertNil(m.focus?.frame)
     }
 }
 
@@ -195,6 +223,26 @@ final class CopyServiceTests: XCTestCase {
         // Sources are untouched.
         XCTAssertEqual(try fm.contentsOfDirectory(atPath: src.path).sorted(), ["A.ARW", "A.HIF"])
         XCTAssertEqual(try String(contentsOf: raw, encoding: .utf8), "raw")
+    }
+
+    func testRefusesTheSourceFolderReachedThroughASymlink() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("fl-\(UUID().uuidString)")
+        let src = root.appendingPathComponent("src"), link = root.appendingPathComponent("alias")
+        try fm.createDirectory(at: src, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+        try fm.createSymbolicLink(at: link, withDestinationURL: src)
+        let file = src.appendingPathComponent("A.HEIC")
+        try Data([1]).write(to: file)
+        XCTAssertThrowsError(try CopyService.copy(PhotoItem(displayURL: file), to: link)) {
+            XCTAssertEqual($0 as? CopyService.CopyError, .destinationIsSourceFolder)
+        }
+        // Same folder spelled with different letter case (APFS is case-insensitive by default).
+        let shouted = root.appendingPathComponent("SRC")
+        if fm.fileExists(atPath: shouted.path) {
+            XCTAssertThrowsError(try CopyService.copy(PhotoItem(displayURL: file), to: shouted))
+        }
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: src.path), ["A.HEIC"])
     }
 
     func testRefusesToCopyIntoTheSourceFolder() throws {

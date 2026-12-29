@@ -94,6 +94,19 @@ enum E2ERunner {
                     frame.origin = CGPoint(x: screen.visibleFrame.minX + 40, y: screen.visibleFrame.maxY - frame.height - 40)
                 }
                 window.setFrame(frame, display: true)
+            } else if step["openSettings"] != nil {
+                NSApp.activate(ignoringOtherApps: true)
+                // The standard Settings menu item, as the user would choose it.
+                if let item = NSApp.mainMenu?.items.first?.submenu?.items.first(where: { $0.keyEquivalent == "," }),
+                   let action = item.action {
+                    NSApp.sendAction(action, to: item.target, from: item)
+                }
+                try await Task.sleep(for: .milliseconds(600))
+            } else if let path = step["snapshotSettings"] as? String {
+                guard let window = NSApp.windows.first(where: { $0.isVisible && $0 !== viewerWindow && $0.contentView != nil && $0.frame.width > 300 }) else {
+                    throw ScriptError(description: "settings window is not open")
+                }
+                try snapshot(window: window, to: path)
             } else if let key = step["key"] as? String {
                 try press(key)
                 try await Task.sleep(for: .milliseconds(60))
@@ -148,7 +161,12 @@ enum E2ERunner {
     }
 
     private static func snapshot(to path: String) throws {
-        guard let window = viewerWindow, let view = window.contentView?.superview ?? window.contentView else {
+        guard let window = viewerWindow else { throw ScriptError(description: "no window to snapshot") }
+        try snapshot(window: window, to: path)
+    }
+
+    private static func snapshot(window: NSWindow, to path: String) throws {
+        guard let view = window.contentView?.superview ?? window.contentView else {
             throw ScriptError(description: "no window to snapshot")
         }
         view.layoutSubtreeIfNeeded()
@@ -174,6 +192,8 @@ enum E2ERunner {
         s["title"] = model.windowTitle
         s["files"] = model.current?.allURLs.map(\.lastPathComponent) ?? []
         s["quality"] = model.imageQuality.rawValue
+        s["decodeFailed"] = model.decodeFailed
+        s["hasImage"] = model.image != nil
         if let image = model.image { s["renditionSize"] = [image.width, image.height] }
         s["pixelSize"] = [Int(model.imagePixelSize.width), Int(model.imagePixelSize.height)]
         s["zoomPercent"] = findCanvas(viewerWindow?.contentView)?.zoomPercent ?? -1

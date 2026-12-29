@@ -28,10 +28,10 @@ enum L: CaseIterable {
     case unknownTime, timeZoneUnknown, zoneFromGPS, zoneFromPair
     case safeShutterOK, safeShutterSlow, safeShutterUnknown
     // Empty state and menus
-    case emptyTitle, emptyHint, openFile, openMenu, viewMenu, goMenu, toggleFilmstrip, toggleInfo, zoomToFit, zoomActual
+    case cannotDecode, emptyTitle, emptyHint, openFile, openMenu, viewMenu, goMenu, toggleFilmstrip, toggleInfo, zoomToFit, zoomActual
     case copiedTo, copyFailed, copySameFolder, nothingToCopy
     // Settings
-    case setGeneral, setPanel, setPanelMode, setDocked, setFloating, setFilmstrip, setMergePairs, setMergePairsHelp
+    case setGeneral, setPanel, setPanelMode, setDocked, setFloating, setFilmstrip, setShowPanel, setMergePairs, setMergePairsHelp
     case setCopyDestination, setChoose, setLanguage, setLangSystem, setLangEnglish, setLangChinese
     case setResetLayout, setReadOnlyNote
     case posTop, posBottom, posLeft, posRight, posCenter
@@ -143,6 +143,7 @@ enum L: CaseIterable {
         case .safeShutterOK: return "Faster than the hand-holding guide of %@ (1 ÷ focal length)."
         case .safeShutterSlow: return "At or slower than the hand-holding guide of %@ (1 ÷ focal length). Blur from camera shake is possible unless stabilized or on a tripod."
         case .safeShutterUnknown: return "Shutter speed"
+        case .cannotDecode: return "This file cannot be displayed"
         case .emptyTitle: return "Open a photo to begin"
         case .emptyHint: return "Drop a photo or folder here, or press ⌘O.\nUse ← and → to move through the folder."
         case .openFile: return "Open…"
@@ -159,10 +160,11 @@ enum L: CaseIterable {
         case .nothingToCopy: return "No photo to copy"
         case .setGeneral: return "General"
         case .setPanel: return "Info Panel"
-        case .setPanelMode: return "Info panel"
         case .setDocked: return "Docked at the side"
         case .setFloating: return "Floating over the photo"
         case .setFilmstrip: return "Show filmstrip"
+        case .setShowPanel: return "Show info panel"
+        case .setPanelMode: return "Position"
         case .setMergePairs: return "Treat RAW + HEIF/JPEG pairs as one photo"
         case .setMergePairsHelp: return "When on, files such as DSC01502.ARW and DSC01502.HIF appear as a single photo. The rendered file is shown and the RAW file feeds the exposure analysis."
         case .setCopyDestination: return "Copy To destination"
@@ -288,6 +290,7 @@ enum L: CaseIterable {
         case .safeShutterOK: return "快于安全快门 %@（1 ÷ 焦距）。"
         case .safeShutterSlow: return "等于或慢于安全快门 %@（1 ÷ 焦距）。除非开启防抖或使用三脚架，否则可能因手抖而模糊。"
         case .safeShutterUnknown: return "快门速度"
+        case .cannotDecode: return "无法显示此文件"
         case .emptyTitle: return "打开一张照片开始"
         case .emptyHint: return "把照片或文件夹拖到这里，或按 ⌘O。\n用 ← 和 → 浏览文件夹里的照片。"
         case .openFile: return "打开…"
@@ -304,10 +307,11 @@ enum L: CaseIterable {
         case .nothingToCopy: return "没有可复制的照片"
         case .setGeneral: return "通用"
         case .setPanel: return "信息栏"
-        case .setPanelMode: return "信息栏"
         case .setDocked: return "固定在侧边"
         case .setFloating: return "浮动在照片上"
         case .setFilmstrip: return "显示胶片条"
+        case .setShowPanel: return "显示信息栏"
+        case .setPanelMode: return "位置"
         case .setMergePairs: return "把 RAW + HEIF/JPEG 同名文件视为一张照片"
         case .setMergePairsHelp: return "开启后，DSC01502.ARW 和 DSC01502.HIF 这样的文件只显示为一张照片：显示成品图，曝光分析使用 RAW 数据。"
         case .setCopyDestination: return "“复制到”的目标文件夹"

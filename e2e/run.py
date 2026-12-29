@@ -66,6 +66,8 @@ def run(name, steps, timeout=180):
         step = dict(step)
         if "snapshot" in step:
             step["snapshot"] = os.path.join(OUT, f"{name}-{step['snapshot']}.png")
+        if "snapshotSettings" in step:
+            step["snapshotSettings"] = os.path.join(OUT, f"{name}-{step['snapshotSettings']}.png")
         if "state" in step:
             label = step["state"]
             step["state"] = os.path.join(OUT, f"{name}-{label}.json")
@@ -334,6 +336,7 @@ def scenario_demo():
         {"setting": {"panelMode": "floating", "language": "chinese", "collapsed": ["color", "file", "device", "pixels"]}},
         {"set": {"showSharpness": True}}, {"action": "last"}, {"wait": True}, {"sleep": 0.6}, {"snapshot": "floating-chinese"},
         {"state": "last"},
+        {"setting": {"language": "english"}}, {"openSettings": True}, {"snapshotSettings": "settings"},
     ], timeout=300)
     if not s:
         return
@@ -349,6 +352,26 @@ def scenario_demo():
     check(sharp.get("detailAtFocus", 0) > 0.5, f"the subject is sharp ({sharp.get('detailAtFocus')})")
     check(sharp["texturedFraction"] < 0.8, "the smooth sky is reported as untextured, not blurred")
     check(s["last"]["index"] == 2, "three demo photos")
+
+    # A file that cannot be decoded must not leave the previous picture up under its name.
+    broken = tempfile.mkdtemp(prefix="focuslens-e2e-broken-")
+    try:
+        shutil.copy(first, os.path.join(broken, "A_GOOD.HEIC"))
+        with open(os.path.join(broken, "B_BROKEN.HEIC"), "wb") as f:
+            f.write(b"this is not an image" * 50)
+        b = run("broken", [
+            {"resize": [1200, 800]}, {"open": os.path.join(broken, "A_GOOD.HEIC")}, {"wait": True}, {"state": "good"},
+            {"action": "next"}, {"sleep": 1.5}, {"state": "broken"}, {"snapshot": "broken"},
+            {"action": "previous"}, {"wait": True}, {"state": "back"},
+        ])
+        if b:
+            check(b["good"]["hasImage"] and not b["good"]["decodeFailed"], "the good file shows")
+            check(b["broken"]["title"] == "B_BROKEN", "navigated to the broken file")
+            check(b["broken"]["decodeFailed"] and not b["broken"]["hasImage"], "a broken file shows an error, not the previous photo")
+            check(b["back"]["hasImage"] and not b["back"]["decodeFailed"], "going back recovers")
+    finally:
+        shutil.rmtree(broken, ignore_errors=True)
+    check(os.path.getsize(os.path.join(OUT, "demo-settings.png")) > 20000, "the Settings window opens and renders")
 
 
 SCENARIOS = {

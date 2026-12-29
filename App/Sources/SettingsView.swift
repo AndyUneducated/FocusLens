@@ -13,7 +13,7 @@ struct SettingsView: View {
                     Text(lang.text(.setFloating)).tag(PanelMode.floating)
                 }
                 .pickerStyle(.radioGroup)
-                Toggle(lang.text(.toggleInfo), isOn: $settings.showPanel)
+                Toggle(lang.text(.setShowPanel), isOn: $settings.showPanel)
                 Toggle(lang.text(.setFilmstrip), isOn: $settings.showFilmstrip)
                 Button(lang.text(.setResetLayout)) { settings.resetPanelLayout() }
             }

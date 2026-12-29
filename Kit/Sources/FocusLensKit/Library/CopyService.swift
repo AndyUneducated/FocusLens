@@ -16,14 +16,16 @@ public enum CopyService {
     public static func copy(_ photo: PhotoItem, to destination: URL, fileManager: FileManager = .default) throws -> [URL] {
         let sources = photo.allURLs
         guard let first = sources.first else { return [] }
-        if destination.standardizedFileURL == first.deletingLastPathComponent().standardizedFileURL {
-            throw CopyError.destinationIsSourceFolder
-        }
+        let sourceFolder = first.deletingLastPathComponent()
+        if isSameFolder(destination, sourceFolder) { throw CopyError.destinationIsSourceFolder }
         do {
             try fileManager.createDirectory(at: destination, withIntermediateDirectories: true)
         } catch {
             throw CopyError.destinationUnavailable
         }
+        // Checked again now that the destination exists: a symlink or a differently-cased path
+        // can name the photo's own folder without the two paths looking alike.
+        if isSameFolder(destination, sourceFolder) { throw CopyError.destinationIsSourceFolder }
         let base = first.deletingPathExtension().lastPathComponent
         var suffix = 1
         func candidate(_ url: URL) -> URL {
@@ -40,5 +42,17 @@ public enum CopyService {
             copied.append(target)
         }
         return copied
+    }
+
+    /// `true` when both URLs name the same directory on disk, however they are spelled.
+    static func isSameFolder(_ a: URL, _ b: URL) -> Bool {
+        if a.standardizedFileURL == b.standardizedFileURL { return true }
+        let ra = a.resolvingSymlinksInPath(), rb = b.resolvingSymlinksInPath()
+        if ra.path == rb.path { return true }
+        if let ia = try? ra.resourceValues(forKeys: [.fileResourceIdentifierKey]).fileResourceIdentifier,
+           let ib = try? rb.resourceValues(forKeys: [.fileResourceIdentifierKey]).fileResourceIdentifier {
+            return ia.isEqual(ib)
+        }
+        return false
     }
 }

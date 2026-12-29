@@ -44,6 +44,8 @@ final class ViewerModel {
     // Current photo
     private(set) var image: CGImage?
     private(set) var imageQuality: ImageQuality = .none
+    /// The current file could not be decoded at all.
+    private(set) var decodeFailed = false
     /// True pixel size of the photo, used for the 100 % zoom level.
     private(set) var imagePixelSize: CGSize = .zero
     private(set) var metadata: PhotoMetadata?
@@ -71,6 +73,9 @@ final class ViewerModel {
     private let registry: MetadataRegistry
     private let imageCache: ImageCache
     private var metadataCache: [URL: PhotoMetadata] = [:]
+    /// Bumped whenever the cache is emptied, so a read that started before cannot refill it with
+    /// facts about the old grouping of files.
+    private var metadataEpoch = 0
     private let token = GenerationToken()
     private var generation = 0
     private let interactiveQueue: OperationQueue
@@ -117,6 +122,7 @@ final class ViewerModel {
         if photos.isEmpty, !isDirectory.boolValue, PhotoLibrary.isSupported(url) {
             photos = [PhotoItem(displayURL: url)]
         }
+        resetMetadataCache() // the folder may have gained or lost files since it was last listed
         let start = isDirectory.boolValue ? 0 : (PhotoLibrary.index(of: url, in: photos) ?? 0)
         guard !photos.isEmpty else { clearCurrent(); return }
         show(start)
@@ -130,7 +136,7 @@ final class ViewerModel {
         let base = anchor.deletingPathExtension().lastPathComponent
         let target = PhotoLibrary.index(of: anchor, in: photos)
             ?? photos.firstIndex { $0.baseName == base } ?? min(index, photos.count - 1)
-        metadataCache.removeAll()
+        resetMetadataCache()
         show(target)
     }
 
@@ -139,6 +145,11 @@ final class ViewerModel {
     func first() { if !photos.isEmpty, index != 0 { show(0) } }
     func last() { if !photos.isEmpty, index != photos.count - 1 { show(photos.count - 1) } }
     func select(_ i: Int) { if photos.indices.contains(i), i != index { show(i) } }
+
+    private func resetMetadataCache() {
+        metadataCache.removeAll()
+        metadataEpoch += 1
+    }
 
     private func clearCurrent() {
         generation = token.advance()
@@ -162,6 +173,7 @@ final class ViewerModel {
         let started = Date()
         var t = LoadTimings()
 
+        decodeFailed = false
         histogram = nil
         clipping = nil
         sharpness = nil
@@ -195,6 +207,7 @@ final class ViewerModel {
         timings = t
 
         let registry = registry, cache = imageCache, token = token, maxPixel = displayMaxPixel
+        let epoch = metadataEpoch
         let needsPreview = imageQuality == .none
         let needsDisplay = imageQuality < .display
         let needsMetadata = metadata == nil
@@ -205,7 +218,7 @@ final class ViewerModel {
                 let m = registry.read(photo)
                 let ms = Date().timeIntervalSince(started) * 1000
                 Task { @MainActor in
-                    self.metadataCache[url] = m
+                    if self.metadataEpoch == epoch { self.metadataCache[url] = m }
                     guard self.generation == gen else { return }
                     self.metadata = m
                     self.timings.metadata = ms
@@ -233,7 +246,15 @@ final class ViewerModel {
                 display = ImageLoader.image(of: url, maxPixel: maxPixel)
                 if let display { cache.store(display, for: Self.key(url, .display)) }
             }
-            guard let display else { return }
+            guard let display else {
+                // Never leave the previous photo on screen under this photo's name.
+                Task { @MainActor in
+                    guard self.generation == gen, self.imageQuality < .display else { return }
+                    if self.imageQuality == .none { self.image = nil }
+                    self.decodeFailed = true
+                }
+                return
+            }
             let ms = Date().timeIntervalSince(started) * 1000
             Task { @MainActor in
                 guard self.generation == gen else { return }
@@ -272,6 +293,7 @@ final class ViewerModel {
     private func prefetch(around i: Int, generation gen: Int) {
         prefetchQueue.cancelAllOperations()
         let registry = registry, cache = imageCache, token = token, maxPixel = displayMaxPixel
+        let epoch = metadataEpoch
         for offset in [1, -1, 2, -2] {
             let j = i + offset
             guard photos.indices.contains(j) else { continue }
@@ -283,7 +305,7 @@ final class ViewerModel {
                 guard !op.isCancelled, token.isCurrent(gen) else { return }
                 if !hasMetadata {
                     let m = registry.read(photo)
-                    Task { @MainActor in self.metadataCache[url] = m }
+                    Task { @MainActor in if self.metadataEpoch == epoch { self.metadataCache[url] = m } }
                 }
                 guard !op.isCancelled, token.isCurrent(gen), cache.image(for: Self.key(url, .display)) == nil else { return }
                 if let display = ImageLoader.image(of: url, maxPixel: maxPixel) {
@@ -384,6 +406,7 @@ final class ViewerModel {
     /// `true` once nothing is loading for the current photo. Used by the end-to-end runner.
     var isSettled: Bool {
         guard current != nil else { return true }
+        if decodeFailed { return metadata != nil }
         let imageReady = isActualSize ? imageQuality == .full : imageQuality >= .display
         let sharpnessReady = !showSharpness || sharpness != nil
         return imageReady && metadata != nil && histogram != nil && sharpnessReady && !isAnalysingSensor

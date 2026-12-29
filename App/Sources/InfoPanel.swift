@@ -233,9 +233,21 @@ private struct SectionContainer<Content: View>: View {
         }
         .onDrag {
             dragging = section
-            return NSItemProvider(object: section.rawValue as NSString)
+            // The provider is released when the drag session ends, wherever the drop happened,
+            // so a drag released outside the panel still clears the dimmed state.
+            let provider = DragProvider(object: section.rawValue as NSString)
+            provider.onEnd = { [binding = $dragging] in
+                DispatchQueue.main.async { binding.wrappedValue = nil }
+            }
+            return provider
         }
     }
+}
+
+/// An item provider that reports when the drag session lets go of it.
+private final class DragProvider: NSItemProvider {
+    var onEnd: (() -> Void)?
+    deinit { onEnd?() }
 }
 
 /// Reorders sections live while one is dragged over another.
