@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/images/icon.png" width="112" alt="FocusLens icon">
+<img src="docs/images/icon.png" width="200" alt="FocusLens icon">
 
 # FocusLens
 
@@ -46,6 +46,7 @@ quickly, which ones are sharp, focused where you meant, and exposed within what 
 **Browsing**
 - Open any photo and walk its folder in the same window with `←` `→`; no window per file
 - The next and previous photos are decoded ahead of time, so an arrow press paints from memory
+- Look-ahead is sized to the Mac's memory and stops by itself when memory runs short
 - A RAW + HEIF/JPEG pair (`DSC01502.ARW` + `DSC01502.HIF`) can be one photo or two; your choice
 - Optional filmstrip, 100% zoom that jumps to the focus point, pinch and scroll to zoom and pan
 
@@ -314,6 +315,7 @@ asserts on both. Scenarios:
 | `keyboard` | Real key events through the menu shortcuts |
 | `scroll` | Real wheel events in each of the three mouse-wheel modes |
 | `speed` | Cold-open timings per format, instant prefetched neighbours, rapid key presses |
+| `scale` | Launch time, a 1500-photo folder, a held arrow key, memory, UI hitches, low-memory behaviour (opt-in: `python3 e2e/run.py scale`) |
 
 All scenarios but `demo` use real camera files that are private and not in this repository. Point
 `FOCUSLENS_SAMPLES` at a folder holding the four files named in `e2e/run.py`; they skip otherwise.

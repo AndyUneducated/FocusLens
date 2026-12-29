@@ -77,6 +77,51 @@ final class FocusFrameClampTests: XCTestCase {
     }
 }
 
+final class MemoryPolicyTests: XCTestCase {
+    func gb(_ n: Double) -> UInt64 { UInt64(n * 1_073_741_824) }
+
+    func testSmallerMachinesGetSmallerBudgets() {
+        let small = MemoryPolicy(physicalBytes: gb(8)), mid = MemoryPolicy(physicalBytes: gb(16))
+        let large = MemoryPolicy(physicalBytes: gb(36)), huge = MemoryPolicy(physicalBytes: gb(128))
+        XCTAssertEqual(small.previewWindow, 3)
+        XCTAssertLessThan(small.displayCacheMB, mid.displayCacheMB)
+        XCTAssertLessThan(mid.displayCacheMB, large.displayCacheMB)
+        XCTAssertLessThan(large.previewWindow, huge.previewWindow)
+        XCTAssertLessThanOrEqual(huge.previewWindow, 10)
+        // Even the largest budget is a small share of the machine.
+        for p in [small, mid, large, huge] { XCTAssertLessThanOrEqual(p.displayCacheMB + p.previewCacheMB, 1280) }
+        XCTAssertLessThanOrEqual(Double(small.footprintLimitMB), 8 * 1024 * 0.16)
+    }
+
+    func testPrefetchStopsWhenMemoryIsShort() {
+        let p = MemoryPolicy(physicalBytes: gb(16))
+        let mb: UInt64 = 1_048_576
+        XCTAssertTrue(p.allowsPrefetch(availableBytes: 6000 * mb, footprintBytes: 500 * mb))
+        XCTAssertFalse(p.allowsPrefetch(availableBytes: 800 * mb, footprintBytes: 500 * mb), "system short of memory")
+        XCTAssertFalse(p.allowsPrefetch(availableBytes: 6000 * mb, footprintBytes: 2000 * mb), "this process already holds too much")
+    }
+
+    func testLookAheadFavoursTheDirectionOfTravel() {
+        let p = MemoryPolicy(displayCacheMB: 1, previewCacheMB: 1, previewWindow: 5, reserveMB: 1, footprintLimitMB: 1)
+        XCTAssertEqual(p.previewWindowBehind, 2)
+        XCTAssertEqual(p.previewOrder(around: 10, direction: 1, count: 100), [11, 12, 9, 13, 14, 8, 15])
+        XCTAssertEqual(p.previewOrder(around: 10, direction: -1, count: 100), [9, 8, 11, 7, 6, 12, 5])
+        XCTAssertEqual(p.previewOrder(around: 0, direction: 1, count: 3), [1, 2], "clipped to the folder")
+        XCTAssertTrue(p.isInPreviewWindow(15, around: 10, direction: 1))
+        XCTAssertFalse(p.isInPreviewWindow(16, around: 10, direction: 1))
+        XCTAssertTrue(p.isInPreviewWindow(8, around: 10, direction: 1))
+        XCTAssertFalse(p.isInPreviewWindow(7, around: 10, direction: 1))
+        XCTAssertFalse(p.isInPreviewWindow(11, around: 30, direction: 1), "left far behind: not worth decoding any more")
+    }
+
+    func testSystemMemoryReadsSomethingPlausible() {
+        XCTAssertGreaterThan(SystemMemory.processFootprintBytes(), 1_000_000)
+        XCTAssertGreaterThan(SystemMemory.availableBytes(), 0)
+        XCTAssertLessThanOrEqual(SystemMemory.availableBytes(), SystemMemory.physicalBytes)
+        XCTAssertNotNil(SystemMemory.processStartDate())
+    }
+}
+
 final class ExposureTests: XCTestCase {
     func testSafeShutter() {
         var e = Exposure()

@@ -42,6 +42,16 @@ public enum ImageLoader {
         return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
     }
 
+    /// A small stand-in picture for look-ahead: the preview the camera embedded in the file.
+    ///
+    /// Reading it costs tens of milliseconds and a few megabytes, which is what makes it safe to
+    /// do speculatively. A file without an embedded preview gets none: producing one would mean
+    /// decoding the whole photo, which is exactly the work look-ahead is meant to avoid.
+    public static func lookAheadPreview(of url: URL, maxPixel: Int = 1600) -> CGImage? {
+        guard let embedded = embeddedPreview(of: url, maxPixel: maxPixel), max(embedded.width, embedded.height) >= 240 else { return nil }
+        return embedded
+    }
+
     /// A small picture for the filmstrip: the embedded preview when there is one, else a decode.
     public static func thumbnail(of url: URL, maxPixel: Int) -> CGImage? {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }

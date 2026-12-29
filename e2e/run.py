@@ -401,8 +401,99 @@ def scenario_scroll():
     check(i["index"] == 1 and i["zoomPercent"] == s["wheelPrevious"]["zoomPercent"], "in 'does nothing' mode the wheel is ignored")
 
 
+HEAVY = os.environ.get("FOCUSLENS_HEAVY", "")
+
+
+def _report(label, state):
+    n, m = state.get("navigation", {}), state["monitor"]
+    line = f"      {label:26s}"
+    if n:
+        line += (f" photos {n['photos']:3d}  no picture {n['neverPainted']:3d}  instant full {n['instantFull']:3d}"
+                 f"  instant preview {n['instantPreview']:3d}  first picture median {n.get('firstPaintMedianMs', -1):4.0f} / worst {n.get('firstPaintMaxMs', -1):4.0f} ms")
+    print(line)
+    print(f"      {'':26s} memory peak {m['peakFootprintMB']:5.0f} MB  CPU {m['averageCores']:.1f} cores avg"
+          f"  worst UI hitch {m['worstMainThreadStallMs']:4.0f} ms  hitches >50 ms: {m['stallsOver50ms']}")
+
+
+def scenario_scale():
+    """Scale: launch time, a 1500-photo folder, and holding the arrow key through 60 MP pairs."""
+    demo = os.path.join(OUT, "demo", "DEMO_0001.HEIC")
+    print("    launch (process start to first picture), three runs each:")
+    for label, path in [("HEIC 24 MP", demo)] + ([("HIF+ARW 60 MP", os.path.join(HEAVY, "SHOT_01.HIF"))] if HEAVY else []):
+        times = []
+        for i in range(3):
+            os.makedirs(OUT, exist_ok=True)
+            script = os.path.join(OUT, "launch.script.json")
+            state = os.path.join(OUT, "launch-state.json")
+            with open(script, "w") as f:
+                json.dump({"steps": [{"wait": True}, {"state": state}]}, f)
+            subprocess.run([os.path.join(APP, "Contents", "MacOS", "FocusLens"), "--e2e", script, "--open", path],
+                           cwd=ROOT, capture_output=True, timeout=120)
+            with open(state) as f:
+                times.append(json.load(f).get("launchToFirstPictureMs", -1))
+        print(f"      {label:16s} " + "  ".join(f"{t:4.0f} ms" for t in times))
+        check(min(times) < 1500, f"{label}: a picture within 1.5 s of process start")
+
+    big = os.path.join(OUT, "big")
+    if os.path.isdir(big):
+        s = run("scale-big", [
+            WINDOW, {"open": os.path.join(big, "BIG_0750.HEIC")}, {"wait": True}, {"sleep": 2.0}, {"state": "opened"},
+            {"resetMeasurements": True},
+            {"burst": {"key": "right", "count": 60, "intervalMs": 33}}, {"wait": True}, {"state": "held"},
+            {"resetMeasurements": True},
+            {"burst": {"key": "right", "count": 40, "intervalMs": 150}}, {"wait": True}, {"state": "tapped"},
+            {"action": "last"}, {"wait": True}, {"action": "first"}, {"wait": True}, {"state": "jumped"},
+        ], timeout=300)
+        if s:
+            print(f"    1500-photo folder: listed in {s['opened']['listingMs']:.0f} ms")
+            _report("after opening + 2 s idle", s["opened"])
+            _report("arrow held (30 / s)", s["held"])
+            _report("arrow tapped (7 / s)", s["tapped"])
+            check(s["opened"]["count"] == 1500 and s["opened"]["index"] == 749, "opens in the middle of 1500 photos")
+            check(s["opened"]["listingMs"] < 500, "lists 1500 files in under half a second")
+            check(s["held"]["index"] == 809 and s["tapped"]["index"] == 849, "every key press was honoured")
+            check(s["jumped"]["index"] == 0, "jumping to the ends works")
+            check(s["held"]["monitor"]["worstMainThreadStallMs"] < 250, "no long UI hitch while the key is held")
+    if HEAVY:
+        s = run("scale-heavy", [
+            WINDOW, {"open": os.path.join(HEAVY, "SHOT_01.HIF")}, {"wait": True}, {"sleep": 3.0}, {"state": "opened"},
+            {"resetMeasurements": True},
+            {"burst": {"key": "right", "count": 15, "intervalMs": 33}}, {"wait": True}, {"state": "held"},
+            {"action": "first"}, {"wait": True}, {"sleep": 3.0}, {"resetMeasurements": True},
+            {"burst": {"key": "right", "count": 15, "intervalMs": 150}}, {"wait": True}, {"state": "tapped"},
+            {"action": "first"}, {"wait": True}, {"sleep": 3.0}, {"resetMeasurements": True},
+            {"burst": {"key": "right", "count": 15, "intervalMs": 400}}, {"wait": True}, {"state": "strolled"},
+        ], timeout=300)
+        if s:
+            print("    16 pairs of 60 MP HIF + ARW:")
+            _report("after opening + 3 s idle", s["opened"])
+            _report("arrow held (30 / s)", s["held"])
+            _report("arrow tapped (7 / s)", s["tapped"])
+            _report("arrow tapped (2.5 / s)", s["strolled"])
+            check(s["held"]["index"] == 15 and s["tapped"]["index"] == 15, "every key press was honoured")
+            check(s["held"]["navigation"]["neverPainted"] == 0, "holding the arrow key shows a picture for every photo")
+            check(s["opened"]["monitor"]["worstMainThreadStallMs"] < 120, "opening a 60 MP pair does not stall the interface")
+
+        # Short of memory: look-ahead must stop on its own.
+        low = run("scale-lowmem", [
+            WINDOW, {"simulateAvailableMB": 300},
+            {"open": os.path.join(HEAVY, "SHOT_01.HIF")}, {"wait": True}, {"sleep": 2.0}, {"resetMeasurements": True},
+            {"burst": {"key": "right", "count": 10, "intervalMs": 300}}, {"wait": True}, {"state": "starved"},
+            {"memoryPressure": True}, {"sleep": 0.5}, {"state": "pressure"},
+        ], timeout=300)
+        if low:
+            st, pr = low["starved"], low["pressure"]
+            _report("300 MB available (simulated)", st)
+            check(st["memoryPolicy"]["skippedForMemory"] > 0, "look-ahead is skipped when the system is short of memory")
+            check(st["navigation"]["instantFull"] == 0 and st["navigation"]["instantPreview"] == 0, "nothing was decoded speculatively")
+            check(st["index"] == 10 and st["quality"] >= 2, "browsing still works, just without look-ahead")
+            check(pr["memoryPolicy"]["paused"] and pr["memoryPolicy"]["pressureEvents"] == 1, "memory pressure pauses look-ahead")
+            check(pr["hasImage"], "the photo on screen survives a memory-pressure purge")
+
+
 SCENARIOS = {
     "demo": scenario_demo,
+    "scale": scenario_scale,
     "scroll": scenario_scroll,
     "browse": scenario_browse,
     "speed": scenario_speed,
@@ -424,9 +515,9 @@ def main():
         print(f"App not built at {APP}. Run scripts/build.sh first.")
         return 2
     missing = [n for n in NAMES if not os.path.exists(sample(n))]
-    selected = args or list(SCENARIOS)
+    selected = args or [n for n in SCENARIOS if n != "scale"]
     for name in selected:
-        if missing and name != "demo":
+        if missing and name not in ("demo", "scale"):
             print(f"[{name}] SKIPPED: sample files missing from {SAMPLES}: {', '.join(missing)}")
             continue
         print(f"[{name}] {SCENARIOS[name].__doc__.strip()}")

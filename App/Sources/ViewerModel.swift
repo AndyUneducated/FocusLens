@@ -18,6 +18,20 @@ struct LoadTimings: Equatable {
     var metadata: Double?
     var analysis: Double?
     var servedFromCache = false
+    /// The first picture came from a prefetched preview (no wait, but not yet full quality).
+    var previewFromCache = false
+}
+
+/// What happened to one photo while it was the current one. Collected so rapid browsing can be
+/// measured: did every photo get a picture, and how long did it take.
+struct NavigationSample {
+    var index: Int
+    var firstPaint: Double?
+    var display: Double?
+    var servedFromCache: Bool
+    var previewFromCache: Bool
+    /// How long the photo stayed current, in milliseconds.
+    var dwell: Double
 }
 
 /// A thread-safe "which photo is current" token, so background work can drop out when the user
@@ -27,6 +41,27 @@ final class GenerationToken: @unchecked Sendable {
     private var value = 0
     func advance() -> Int { lock.lock(); defer { lock.unlock() }; value += 1; return value }
     func isCurrent(_ v: Int) -> Bool { lock.lock(); defer { lock.unlock() }; return v == value }
+}
+
+/// Where the user is in the folder, readable from background queues, so look-ahead work that
+/// has fallen out of the window can drop out instead of decoding something nobody will see.
+final class BrowsingFocus: @unchecked Sendable {
+    private let lock = NSLock()
+    private var index = 0
+    private var direction = 1
+    private var paused = false
+    private var simulatedAvailable: UInt64?
+    private var memorySkips = 0
+
+    func move(to newIndex: Int, direction newDirection: Int) { lock.lock(); index = newIndex; direction = newDirection; lock.unlock() }
+    func position() -> (index: Int, direction: Int) { lock.lock(); defer { lock.unlock() }; return (index, direction) }
+    func setPaused(_ value: Bool) { lock.lock(); paused = value; lock.unlock() }
+    var isPaused: Bool { lock.lock(); defer { lock.unlock() }; return paused }
+    /// Tests can pretend the machine is short of memory.
+    func simulateAvailable(_ bytes: UInt64?) { lock.lock(); simulatedAvailable = bytes; lock.unlock() }
+    func availableBytes() -> UInt64 { lock.lock(); let s = simulatedAvailable; lock.unlock(); return s ?? SystemMemory.availableBytes() }
+    func noteMemorySkip() { lock.lock(); memorySkips += 1; lock.unlock() }
+    var memorySkipCount: Int { lock.lock(); defer { lock.unlock() }; return memorySkips }
 }
 
 /// State and behaviour of the viewer window.
@@ -56,6 +91,13 @@ final class ViewerModel {
     private(set) var isAnalysingSharpness = false
     private(set) var isAnalysingSensor = false
     private(set) var timings = LoadTimings()
+    /// One entry per photo left behind, newest last (bounded).
+    private(set) var navigationLog: [NavigationSample] = []
+    private var shownAt = Date()
+    /// Wall-clock time the very first picture appeared, for launch measurements.
+    private(set) var firstPictureDate: Date?
+    /// How long listing and grouping the folder took on the last open, in milliseconds.
+    private(set) var lastListingMs: Double = 0
 
     // Overlays
     var showFocus = true
@@ -72,6 +114,15 @@ final class ViewerModel {
     // Infrastructure
     private let registry: MetadataRegistry
     private let imageCache: ImageCache
+    /// Small look-ahead pictures, kept apart so large images cannot push them out.
+    private let previewCache: ImageCache
+    let memoryPolicy: MemoryPolicy
+    let focus = BrowsingFocus()
+    private let previewQueue: OperationQueue
+    private var queuedPreviews: Set<URL> = []
+    private var direction = 1
+    private var memoryPressureSource: DispatchSourceMemoryPressure?
+    private(set) var memoryPressureEvents = 0
     private var metadataCache: [URL: PhotoMetadata] = [:]
     /// Bumped whenever the cache is emptied, so a read that started before cannot refill it with
     /// facts about the old grouping of files.
@@ -89,8 +140,15 @@ final class ViewerModel {
     init(settings: Settings, registry: MetadataRegistry = .standard) {
         self.settings = settings
         self.registry = registry
-        let ramMB = Int(ProcessInfo.processInfo.physicalMemory / 1_048_576)
-        imageCache = ImageCache(megabytes: min(max(ramMB / 5, 512), 4096))
+        let policy = MemoryPolicy(physicalBytes: Self.physicalMemoryForPolicy())
+        memoryPolicy = policy
+        imageCache = ImageCache(megabytes: policy.displayCacheMB)
+        previewCache = ImageCache(megabytes: policy.previewCacheMB)
+        // One preview at a time, at low priority: look-ahead must never compete with the photo
+        // the user is actually waiting for.
+        previewQueue = OperationQueue()
+        previewQueue.maxConcurrentOperationCount = 1
+        previewQueue.qualityOfService = .utility
         interactiveQueue = OperationQueue()
         interactiveQueue.maxConcurrentOperationCount = 4
         interactiveQueue.qualityOfService = .userInitiated
@@ -102,6 +160,46 @@ final class ViewerModel {
         sensorQueue.qualityOfService = .utility
         let screenPixels = NSScreen.screens.map { max($0.frame.width, $0.frame.height) * $0.backingScaleFactor }.max() ?? 3456
         displayMaxPixel = min(max(Int(screenPixels), 2048), 6016)
+        watchMemoryPressure()
+    }
+
+    /// `FOCUSLENS_SIMULATE_RAM_GB` lets tests run the policy of a smaller machine.
+    private static func physicalMemoryForPolicy() -> UInt64 {
+        if let text = ProcessInfo.processInfo.environment["FOCUSLENS_SIMULATE_RAM_GB"], let gb = Double(text), gb > 0 {
+            return UInt64(gb * 1_073_741_824)
+        }
+        return SystemMemory.physicalBytes
+    }
+
+    /// When macOS reports memory pressure, give back everything speculative at once and stop
+    /// looking ahead until the pressure is gone.
+    private func watchMemoryPressure() {
+        let source = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical, .normal], queue: .main)
+        source.setEventHandler { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let event = source.data
+                if event.contains(.warning) || event.contains(.critical) {
+                    self.handleMemoryPressure()
+                } else if event.contains(.normal) {
+                    self.focus.setPaused(false)
+                }
+            }
+        }
+        source.resume()
+        memoryPressureSource = source
+    }
+
+    func handleMemoryPressure() {
+        memoryPressureEvents += 1
+        focus.setPaused(true)
+        prefetchQueue.cancelAllOperations()
+        previewQueue.cancelAllOperations()
+        queuedPreviews.removeAll()
+        // The picture on screen is held by `image`; everything else can be decoded again.
+        imageCache.removeAll()
+        previewCache.removeAll()
+        sensorCache.removeAll()
     }
 
     // MARK: Opening
@@ -110,6 +208,7 @@ final class ViewerModel {
     func open(_ url: URL) {
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) else { return }
+        let listingStarted = Date()
         let files: [URL]
         if isDirectory.boolValue {
             folder = url
@@ -119,9 +218,15 @@ final class ViewerModel {
             files = PhotoLibrary.imageFiles(in: url.deletingLastPathComponent())
         }
         photos = PhotoLibrary.photos(from: files, mergePairs: settings.mergePairs)
+        lastListingMs = Date().timeIntervalSince(listingStarted) * 1000
         if photos.isEmpty, !isDirectory.boolValue, PhotoLibrary.isSupported(url) {
             photos = [PhotoItem(displayURL: url)]
         }
+        // Opening a photo gets the machine's full attention: look-ahead waits until it is on screen.
+        previewQueue.cancelAllOperations()
+        queuedPreviews.removeAll()
+        previewQueue.isSuspended = true
+        direction = 1
         resetMetadataCache() // the folder may have gained or lost files since it was last listed
         let start = isDirectory.boolValue ? 0 : (PhotoLibrary.index(of: url, in: photos) ?? 0)
         guard !photos.isEmpty else { clearCurrent(); return }
@@ -140,8 +245,10 @@ final class ViewerModel {
         show(target)
     }
 
-    func next() { if index + 1 < photos.count { show(index + 1) } }
-    func previous() { if index > 0 { show(index - 1) } }
+    func clearNavigationLog() { navigationLog.removeAll() }
+
+    func next() { if index + 1 < photos.count { previewQueue.isSuspended = false; show(index + 1) } }
+    func previous() { if index > 0 { previewQueue.isSuspended = false; show(index - 1) } }
     func first() { if !photos.isEmpty, index != 0 { show(0) } }
     func last() { if !photos.isEmpty, index != photos.count - 1 { show(photos.count - 1) } }
     func select(_ i: Int) { if photos.indices.contains(i), i != index { show(i) } }
@@ -165,6 +272,15 @@ final class ViewerModel {
     // MARK: Showing a photo
 
     private func show(_ i: Int) {
+        if current != nil, imageQuality != .none || timings.firstPaint != nil || image != nil || !navigationLog.isEmpty || generation > 0 {
+            if navigationLog.count >= 4000 { navigationLog.removeFirst(2000) }
+            navigationLog.append(NavigationSample(index: index, firstPaint: timings.firstPaint, display: timings.display,
+                                                  servedFromCache: timings.servedFromCache, previewFromCache: timings.previewFromCache,
+                                                  dwell: Date().timeIntervalSince(shownAt) * 1000))
+        }
+        shownAt = Date()
+        if i != index { direction = i > index ? 1 : -1 }
+        focus.move(to: i, direction: direction)
         let gen = token.advance()
         generation = gen
         index = i
@@ -190,10 +306,11 @@ final class ViewerModel {
             t.firstPaint = 0
             t.display = 0
             t.servedFromCache = true
-        } else if let preview = imageCache.image(for: Self.key(url, .preview)) {
+        } else if let preview = previewCache.image(for: url.path) {
             image = preview
             imageQuality = .preview
             t.firstPaint = 0
+            t.previewFromCache = true
         } else {
             imageQuality = .none // keep the previous picture up until the new one arrives
         }
@@ -205,8 +322,9 @@ final class ViewerModel {
             metadata = nil
         }
         timings = t
+        if image != nil, t.firstPaint != nil, firstPictureDate == nil { firstPictureDate = Date() }
 
-        let registry = registry, cache = imageCache, token = token, maxPixel = displayMaxPixel
+        let registry = registry, cache = imageCache, previews = previewCache, token = token, maxPixel = displayMaxPixel
         let epoch = metadataEpoch
         let needsPreview = imageQuality == .none
         let needsDisplay = imageQuality < .display
@@ -229,13 +347,14 @@ final class ViewerModel {
         if needsPreview {
             interactiveQueue.addOperation {
                 guard token.isCurrent(gen), let preview = ImageLoader.embeddedPreview(of: url) else { return }
-                cache.store(preview, for: Self.key(url, .preview))
+                previews.store(preview, for: url.path)
                 let ms = Date().timeIntervalSince(started) * 1000
                 Task { @MainActor in
                     guard self.generation == gen, self.imageQuality < .preview else { return }
                     self.image = preview
                     self.imageQuality = .preview
                     self.timings.firstPaint = ms
+                    if self.firstPictureDate == nil { self.firstPictureDate = Date() }
                 }
             }
         }
@@ -252,6 +371,7 @@ final class ViewerModel {
                     guard self.generation == gen, self.imageQuality < .display else { return }
                     if self.imageQuality == .none { self.image = nil }
                     self.decodeFailed = true
+                    self.previewQueue.isSuspended = false
                 }
                 return
             }
@@ -263,7 +383,11 @@ final class ViewerModel {
                     self.imageQuality = .display
                     self.timings.display = ms
                     if self.timings.firstPaint == nil { self.timings.firstPaint = ms }
+                    if self.firstPictureDate == nil { self.firstPictureDate = Date() }
                 }
+                // Only now, with the current photo done, start decoding its neighbours in full.
+                self.prefetch(around: i, generation: gen)
+                self.previewQueue.isSuspended = false
                 if self.isActualSize { self.ensureFullResolution() }
                 if self.showSharpness { self.ensureSharpness() }
             }
@@ -280,7 +404,40 @@ final class ViewerModel {
                 self.startSensorAnalysis(photo: photo, buffer: buffer, generation: gen)
             }
         }
-        prefetch(around: i, generation: gen)
+        // Neighbours in full quality wait until this photo is on screen in full quality, so a held
+        // arrow key does not start decodes that are abandoned a moment later.
+        if imageQuality >= .display { prefetch(around: i, generation: gen) }
+        schedulePreviews(around: i)
+    }
+
+    /// Queues small previews for the photos ahead (and a few behind). Unlike the full-quality
+    /// prefetch this is not restarted on every key press: each job checks, when its turn comes,
+    /// whether its photo is still near the current one and whether memory allows it.
+    private func schedulePreviews(around i: Int) {
+        guard !focus.isPaused else { return }
+        let policy = memoryPolicy, focus = focus, previews = previewCache, display = imageCache
+        // When this photo is already on screen in full, its nearest neighbours are about to be
+        // decoded in full as well; a preview for them would be the same work done twice.
+        let fullPrefetchCovers = imageQuality >= .display
+        for j in policy.previewOrder(around: i, direction: direction, count: photos.count) {
+            if fullPrefetchCovers, abs(j - i) <= 2 { continue }
+            let url = photos[j].displayURL
+            guard !queuedPreviews.contains(url), previews.image(for: url.path) == nil,
+                  display.image(for: Self.key(url, .display)) == nil else { continue }
+            queuedPreviews.insert(url)
+            previewQueue.addOperation {
+                defer { Task { @MainActor in self.queuedPreviews.remove(url) } }
+                let now = focus.position()
+                guard !focus.isPaused, policy.isInPreviewWindow(j, around: now.index, direction: now.direction) else { return }
+                guard policy.allowsPrefetch(availableBytes: focus.availableBytes(), footprintBytes: SystemMemory.processFootprintBytes()) else {
+                    focus.noteMemorySkip()
+                    return
+                }
+                guard previews.image(for: url.path) == nil, display.image(for: Self.key(url, .display)) == nil,
+                      let preview = ImageLoader.lookAheadPreview(of: url) else { return }
+                previews.store(preview, for: url.path)
+            }
+        }
     }
 
     private func applySize(from m: PhotoMetadata) {
@@ -293,8 +450,8 @@ final class ViewerModel {
     private func prefetch(around i: Int, generation gen: Int) {
         prefetchQueue.cancelAllOperations()
         let registry = registry, cache = imageCache, token = token, maxPixel = displayMaxPixel
-        let epoch = metadataEpoch
-        for offset in [1, -1, 2, -2] {
+        let epoch = metadataEpoch, policy = memoryPolicy, focus = focus
+        for offset in (direction >= 0 ? [1, -1, 2, -2] : [-1, 1, -2, 2]) {
             let j = i + offset
             guard photos.indices.contains(j) else { continue }
             let photo = photos[j]
@@ -308,6 +465,10 @@ final class ViewerModel {
                     Task { @MainActor in if self.metadataEpoch == epoch { self.metadataCache[url] = m } }
                 }
                 guard !op.isCancelled, token.isCurrent(gen), cache.image(for: Self.key(url, .display)) == nil else { return }
+                guard !focus.isPaused, policy.allowsPrefetch(availableBytes: focus.availableBytes(), footprintBytes: SystemMemory.processFootprintBytes()) else {
+                    focus.noteMemorySkip()
+                    return
+                }
                 if let display = ImageLoader.image(of: url, maxPixel: maxPixel) {
                     cache.store(display, for: Self.key(url, .display))
                 }

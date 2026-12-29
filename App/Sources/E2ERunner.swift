@@ -42,6 +42,7 @@ enum E2ERunner {
         guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               let steps = root["steps"] as? [[String: Any]] else { throw ScriptError(description: "script needs a steps array") }
         try await Task.sleep(for: .milliseconds(300))
+        Monitor.shared.start()
         for (n, step) in steps.enumerated() {
             if let path = step["open"] as? String {
                 model.open(URL(fileURLWithPath: (path as NSString).expandingTildeInPath))
@@ -108,6 +109,22 @@ enum E2ERunner {
                     throw ScriptError(description: "settings window is not open")
                 }
                 try snapshot(window: window, to: path)
+            } else if let burst = step["burst"] as? [String: Any] {
+                // Key presses at a fixed rate without waiting for anything, like a held arrow key.
+                let key = burst["key"] as? String ?? "right"
+                let count = burst["count"] as? Int ?? 10
+                let interval = burst["intervalMs"] as? Int ?? 60
+                for _ in 0..<count {
+                    try press(key)
+                    try await Task.sleep(for: .milliseconds(interval))
+                }
+            } else if let mb = step["simulateAvailableMB"] {
+                model.focus.simulateAvailable((mb as? Int).map { UInt64($0) * 1_048_576 })
+            } else if step["memoryPressure"] != nil {
+                model.handleMemoryPressure()
+            } else if step["resetMeasurements"] != nil {
+                model.clearNavigationLog()
+                Monitor.shared.reset()
             } else if let notches = step["scroll"] as? Int {
                 // A real wheel event (line units, as a notched mouse wheel sends), delivered to the canvas.
                 guard let canvas = findCanvas(viewerWindow?.contentView),
@@ -219,6 +236,30 @@ enum E2ERunner {
         if let v = model.timings.metadata { t["metadataMs"] = v }
         if let v = model.timings.analysis { t["analysisMs"] = v }
         s["timings"] = t
+        s["listingMs"] = model.lastListingMs
+        if let start = SystemMemory.processStartDate(), let first = model.firstPictureDate {
+            s["launchToFirstPictureMs"] = first.timeIntervalSince(start) * 1000
+        }
+        let log = model.navigationLog
+        if !log.isEmpty {
+            let painted = log.compactMap(\.firstPaint).sorted()
+            var nav: [String: Any] = ["photos": log.count, "neverPainted": log.filter { $0.firstPaint == nil }.count,
+                                      "instantFull": log.filter(\.servedFromCache).count,
+                                      "instantPreview": log.filter(\.previewFromCache).count,
+                                      "reachedFullQuality": log.filter { $0.display != nil }.count]
+            if !painted.isEmpty {
+                nav["firstPaintMedianMs"] = painted[painted.count / 2]
+                nav["firstPaintP90Ms"] = painted[min(painted.count - 1, Int(Double(painted.count) * 0.9))]
+                nav["firstPaintMaxMs"] = painted.last!
+            }
+            s["navigation"] = nav
+        }
+        s["monitor"] = Monitor.shared.report()
+        let p = model.memoryPolicy
+        s["memoryPolicy"] = ["displayCacheMB": p.displayCacheMB, "previewCacheMB": p.previewCacheMB, "previewWindow": p.previewWindow,
+                             "reserveMB": p.reserveMB, "footprintLimitMB": p.footprintLimitMB,
+                             "skippedForMemory": model.focus.memorySkipCount, "pressureEvents": model.memoryPressureEvents,
+                             "paused": model.focus.isPaused]
         if let toast = model.toast { s["toast"] = toast }
         if let m = model.metadata {
             var d: [String: Any] = [:]
@@ -263,5 +304,76 @@ enum E2ERunner {
         let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try JSONSerialization.data(withJSONObject: s, options: [.prettyPrinted, .sortedKeys]).write(to: url)
+    }
+}
+
+/// Samples memory and main-thread responsiveness while a script runs.
+final class Monitor: @unchecked Sendable {
+    static let shared = Monitor()
+    private let queue = DispatchQueue(label: "focuslens.e2e.monitor", qos: .userInteractive)
+    private var timer: DispatchSourceTimer?
+    private var peakFootprint: UInt64 = 0
+    private var minAvailable: UInt64 = .max
+    private var worstStallMs: Double = 0
+    private var stallsOver50 = 0
+    private var stallsOver100 = 0
+    private var pingOutstanding = false
+    private var cpuAtReset = Monitor.cpuSeconds()
+    private var wallAtReset = Date()
+
+    func start() {
+        queue.async {
+            guard self.timer == nil else { return }
+            let timer = DispatchSource.makeTimerSource(queue: self.queue)
+            timer.schedule(deadline: .now(), repeating: .milliseconds(10))
+            timer.setEventHandler { [weak self] in self?.tick() }
+            timer.resume()
+            self.timer = timer
+        }
+    }
+
+    func reset() {
+        queue.sync {
+            peakFootprint = 0; minAvailable = .max; worstStallMs = 0; stallsOver50 = 0; stallsOver100 = 0
+            cpuAtReset = Monitor.cpuSeconds(); wallAtReset = Date()
+        }
+    }
+
+    private func tick() {
+        peakFootprint = max(peakFootprint, SystemMemory.processFootprintBytes())
+        minAvailable = min(minAvailable, SystemMemory.availableBytes())
+        // How long does the main thread take to answer? A long answer is a visible hitch.
+        guard !pingOutstanding else { return }
+        pingOutstanding = true
+        let sent = Date()
+        DispatchQueue.main.async {
+            let delay = Date().timeIntervalSince(sent) * 1000
+            self.queue.async {
+                self.pingOutstanding = false
+                self.worstStallMs = max(self.worstStallMs, delay)
+                if delay > 50 { self.stallsOver50 += 1 }
+                if delay > 100 { self.stallsOver100 += 1 }
+            }
+        }
+    }
+
+    static func cpuSeconds() -> Double {
+        var usage = rusage()
+        getrusage(RUSAGE_SELF, &usage)
+        return Double(usage.ru_utime.tv_sec) + Double(usage.ru_utime.tv_usec) / 1e6 + Double(usage.ru_stime.tv_sec) + Double(usage.ru_stime.tv_usec) / 1e6
+    }
+
+    func report() -> [String: Any] {
+        queue.sync {
+            let wall = max(0.001, Date().timeIntervalSince(wallAtReset))
+            return [
+                "peakFootprintMB": Double(peakFootprint) / 1_048_576,
+                "minAvailableMB": minAvailable == .max ? -1 : Double(minAvailable) / 1_048_576,
+                "worstMainThreadStallMs": worstStallMs, "stallsOver50ms": stallsOver50, "stallsOver100ms": stallsOver100,
+                "cpuSeconds": Monitor.cpuSeconds() - cpuAtReset, "wallSeconds": wall,
+                "averageCores": (Monitor.cpuSeconds() - cpuAtReset) / wall,
+                "physicalMemoryGB": Double(SystemMemory.physicalBytes) / 1_073_741_824,
+            ]
+        }
     }
 }

@@ -92,6 +92,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard !appeared else { return }
         appeared = true
         if let url = pendingURLs.first { model?.open(url) }
+        // `--open <path>` opens a photo at launch, as a double-click in Finder would.
+        if pendingURLs.isEmpty, let i = CommandLine.arguments.firstIndex(of: "--open"), i + 1 < CommandLine.arguments.count {
+            model?.open(URL(fileURLWithPath: (CommandLine.arguments[i + 1] as NSString).expandingTildeInPath))
+        }
         pendingURLs = []
         if let model { E2ERunner.startIfRequested(model: model) }
     }

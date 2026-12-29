@@ -126,12 +126,44 @@ file knows the exact focus frame wins over an approximate one.
 1. Whatever is already in the memory cache goes on screen in the same run-loop turn.
 2. Otherwise the embedded preview is decoded first, then a screen-size rendition replaces it.
 3. Metadata, and the tonal analysis on a 1400 px copy, run alongside.
-4. The photos at ±1 and ±2 are decoded on a lower-priority queue.
-5. Full resolution is decoded only when 100% zoom or the sharpness map asks for it.
-6. RAW sensor analysis runs on its own serial queue so it never delays a picture.
+4. Once the current photo is on screen in full quality, the photos at ±1 and ±2 are decoded in
+   full on a lower-priority queue. A held arrow key therefore starts no full decodes that would
+   be abandoned a moment later.
+5. Further out, only the small preview each camera embeds in its files is read ahead: one at a
+   time, at utility priority, favouring the direction of travel. This is what gives every photo
+   a picture while the arrow key is held.
+6. Full resolution is decoded only when 100% zoom or the sharpness map asks for it.
+7. RAW sensor analysis runs on its own serial queue so it never delays a picture.
 
-All caches are `NSCache` instances bounded by a share of physical memory. Nothing is written to
-disk.
+All caches are `NSCache` instances and nothing is written to disk.
+
+### Memory policy
+
+Look-ahead must never be the reason a Mac starts swapping, so it is sized to the machine and
+checked against live conditions (`MemoryPolicy`):
+
+| Physical memory | Picture cache | Preview cache | Previews ahead / behind |
+| --- | ---: | ---: | ---: |
+| under 12 GB | 320 MB | 48 MB | 3 / 2 |
+| under 24 GB | 512 MB | 96 MB | 5 / 2 |
+| under 48 GB | 768 MB | 160 MB | 8 / 2 |
+| 48 GB and more | 1024 MB | 224 MB | 10 / 3 |
+
+Before every speculative decode the app asks how much memory the system can still hand out and how
+much the process already holds; if either is past its limit the decode is skipped. When macOS
+reports memory pressure, every cache is emptied (the picture on screen is kept) and look-ahead
+stays off until the pressure clears. Opening a photo suspends look-ahead until that photo is fully
+on screen.
+
+Measured on a 64 GB Apple M5 Max, Release build, 16 pairs of 60 MP HIF + ARW:
+
+| Arrow key | Before | After |
+| --- | --- | --- |
+| held (30 photos/s) | 11 of 15 photos never got a picture | every photo shows a picture at once |
+| tapped (7 photos/s and slower) | all instant, full quality | unchanged |
+
+Files without an embedded preview (rare for cameras; true of the synthetic demo photos) get no
+look-ahead beyond ±2, because producing a preview would mean decoding the whole photo.
 
 ## Analysis methods
 
