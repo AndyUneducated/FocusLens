@@ -51,6 +51,7 @@ struct FocusLensApp: App {
                 Toggle(lang.text(.highlights), isOn: $model.showHighlights).keyboardShortcut("h", modifiers: [])
                 Toggle(lang.text(.shadows), isOn: $model.showShadows).keyboardShortcut("b", modifiers: [])
                 Toggle(lang.text(.zoomActual), isOn: $model.isActualSize).keyboardShortcut("z", modifiers: [])
+                Toggle(lang.text(.showHDR), isOn: $model.showHDR).keyboardShortcut("r", modifiers: [])
                 Divider()
                 Toggle(lang.text(.toggleInfo), isOn: $settings.showPanel).keyboardShortcut("i")
                 Toggle(lang.text(.toggleFilmstrip), isOn: $settings.showFilmstrip).keyboardShortcut("t")

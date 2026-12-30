@@ -138,6 +138,9 @@ struct InfoPanel: View {
                     KeyValueRow(key: lang.text(.profile), value: m.image.colorProfile)
                     KeyValueRow(key: lang.text(.rawBacked), value: lang.text(m.image.isRAW ? .yes : .no))
                     KeyValueRow(key: lang.text(.hdrGainMap), value: lang.text(m.image.hasHDRGainMap ? .yes : .no))
+                    if m.image.hasHDRGainMap || model.isShowingHDR {
+                        KeyValueRow(key: lang.text(.hdrDisplay), value: lang.text(model.isShowingHDR ? .hdrShown : .hdrNotShown))
+                    }
                 }
             case .file:
                 VStack(alignment: .leading, spacing: 5) {

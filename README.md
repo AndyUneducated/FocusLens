@@ -57,6 +57,12 @@ quickly, which ones are sharp, focused where you meant, and exposed within what 
   bit depth, files, and a map when the photo has GPS
 - New kinds of information plug in as *metadata providers* without touching the rest of the app
 
+**True to the file**
+- HDR photos (iPhone HEIC and ProRAW with a gain map, HLG or PQ pictures) are shown in HDR on
+  displays that can, with one key to compare against standard range
+- The file's colour space and bit depth are carried through to the screen, RAW is developed in
+  full, and the photo is resampled to the exact pixels it covers
+
 **Analysis overlays**
 - **Focus Point**: the exact frame on Sony cameras (decoded from the maker note), an approximate
   area for iPhones and other cameras that only record a subject area
@@ -256,10 +262,10 @@ Measured on an Apple M5 Max with the Release build, each format in a fresh launc
 
 | File | First picture | Full quality | Information |
 | --- | ---: | ---: | ---: |
-| Sony ARW, 60 MP RAW | 124 ms | 1187 ms | 115 ms |
-| Sony HIF, 60 MP 10-bit HEIF | 81 ms | 212 ms | 8 ms |
-| iPhone ProRAW DNG, 48 MP | 310 ms | 351 ms | 136 ms |
-| iPhone HEIC, 24 MP | 60 ms | 156 ms | 61 ms |
+| Sony ARW, 60 MP RAW | 125 ms | 1274 ms | 117 ms |
+| Sony HIF, 60 MP 10-bit HEIF | 67 ms | 268 ms | 4 ms |
+| iPhone ProRAW DNG, 48 MP, HDR | 310 ms | 554 ms | 134 ms |
+| iPhone HEIC, 24 MP, HDR | 62 ms | 217 ms | 63 ms |
 
 Picture quality comes before speed. A RAW file is developed in full and then reduced, because the
 system's reduced-size RAW decode is a visibly softer draft; that is why a RAW takes about a second
@@ -276,7 +282,7 @@ Moving to a neighbouring photo is served from the prefetch cache and paints in t
 | `Home` `End` | First / last photo | `Z` | 100% / fit |
 | `F` | Focus Point | `S` | Sharp Areas |
 | `O` | Soft Areas | `H` | Highlights |
-| `B` | Shadows | | |
+| `B` | Shadows | `R` | HDR on / off |
 | `⌘I` | Info panel | `⌘T` | Filmstrip |
 | `⇧⌘C` | Copy To | `⇧⌘R` | Show in Finder |
 | `⌘O` | Open… | `⌘,` | Settings |

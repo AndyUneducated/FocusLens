@@ -66,6 +66,7 @@ enum E2ERunner {
                     case "showFocus": model.showFocus = on
                     case "showSharpness": model.showSharpness = on
                     case "showSoft": model.showSoft = on
+                    case "showHDR": model.showHDR = on
                     case "showHighlights": model.showHighlights = on
                     case "showShadows": model.showShadows = on
                     case "isActualSize": model.isActualSize = on
@@ -158,7 +159,7 @@ enum E2ERunner {
             "right": (String(UnicodeScalar(NSRightArrowFunctionKey)!), 124, [.function, .numericPad]),
             "left": (String(UnicodeScalar(NSLeftArrowFunctionKey)!), 123, [.function, .numericPad]),
             "space": (" ", 49, []),
-            "f": ("f", 3, []), "s": ("s", 1, []), "o": ("o", 31, []), "h": ("h", 4, []), "d": ("d", 2, []), "b": ("b", 11, []), "z": ("z", 6, []),
+            "f": ("f", 3, []), "s": ("s", 1, []), "o": ("o", 31, []), "r": ("r", 15, []), "h": ("h", 4, []), "d": ("d", 2, []), "b": ("b", 11, []), "z": ("z", 6, []),
             "cmd-i": ("i", 34, [.command]), "cmd-t": ("t", 17, [.command]),
         ]
         guard let (characters, code, flags) = table[key], let window = viewerWindow,
@@ -223,6 +224,8 @@ enum E2ERunner {
         if let image = model.image { s["renditionSize"] = [image.width, image.height] }
         s["pixelSize"] = [Int(model.imagePixelSize.width), Int(model.imagePixelSize.height)]
         s["zoomPercent"] = findCanvas(viewerWindow?.contentView)?.zoomPercent ?? -1
+        s["hdr"] = ["enabled": model.showHDR, "shown": model.isShowingHDR, "headroom": Double(model.image?.contentHeadroom ?? 0),
+                    "layerHigh": findCanvas(viewerWindow?.contentView)?.layerWantsHDR ?? false]
         s["layerImageWidth"] = findCanvas(viewerWindow?.contentView)?.layerImageWidth ?? -1
         s["backingScale"] = Double(viewerWindow?.backingScaleFactor ?? 0)
         if let canvas = findCanvas(viewerWindow?.contentView) { s["canvasSize"] = [Double(canvas.bounds.width), Double(canvas.bounds.height)] }

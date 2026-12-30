@@ -103,6 +103,20 @@ final class ViewerModel {
     // Overlays
     var showFocus = true
     var showSharpness = false { didSet { if showSharpness { ensureSharpness() } } }
+    /// HDR display on or off. Changing it decodes the photo again, since the pixels differ.
+    var showHDR: Bool {
+        get { settings.showHDR }
+        set {
+            guard newValue != settings.showHDR else { return }
+            settings.showHDR = newValue
+            prefetchQueue.cancelAllOperations()
+            imageCache.removeAll()
+            if !photos.isEmpty { show(index) }
+        }
+    }
+    /// True when the picture on screen holds highlights above SDR white.
+    var isShowingHDR: Bool { image.map(ImageLoader.isHDR) ?? false }
+
     /// Marks what is out of focus or blurred; drawn from the same map as the sharp areas.
     var showSoft = false { didSet { if showSoft { ensureSharpness() } } }
     var showHighlights = false
@@ -330,6 +344,7 @@ final class ViewerModel {
         if image != nil, t.firstPaint != nil, firstPictureDate == nil { firstPictureDate = Date() }
 
         let registry = registry, cache = imageCache, previews = previewCache, token = token, maxPixel = displayMaxPixel
+        let hdr = settings.showHDR
         let epoch = metadataEpoch
         let needsPreview = imageQuality == .none
         let needsDisplay = imageQuality < .display
@@ -370,12 +385,12 @@ final class ViewerModel {
                 if PhotoLibrary.isRAW(url) {
                     // A RAW is developed in full either way (a reduced decode is a soft draft),
                     // so keep the full picture: zooming in then needs no second development.
-                    if let full = cache.image(for: Self.key(url, .full)) ?? ImageLoader.image(of: url, maxPixel: nil) {
+                    if let full = cache.image(for: Self.key(url, .full)) ?? ImageLoader.image(of: url, maxPixel: nil, hdr: hdr) {
                         cache.store(full, for: Self.key(url, .full))
                         display = ImageLoader.resampled(full, maxPixel: maxPixel)
                     }
                 } else {
-                    display = ImageLoader.image(of: url, maxPixel: maxPixel)
+                    display = ImageLoader.image(of: url, maxPixel: maxPixel, hdr: hdr)
                 }
                 if let display { cache.store(display, for: Self.key(url, .display)) }
             }
@@ -406,7 +421,11 @@ final class ViewerModel {
                 if self.showSharpness || self.showSoft { self.ensureSharpness() }
             }
             // Tonal analysis runs on a small copy, so it is ready moments after the picture.
-            guard token.isCurrent(gen), let buffer = RGBA8Buffer(image: display, maxPixel: 1400) else { return }
+            // An HDR picture is analysed from its standard-range rendering, so the histogram and
+            // the clipping figures do not depend on whether HDR is being displayed.
+            // It is decoded exactly as the picture would be with HDR off, so the figures match.
+            let tonal = ImageLoader.isHDR(display) ? (ImageLoader.image(of: url, maxPixel: maxPixel) ?? display) : display
+            guard token.isCurrent(gen), let buffer = RGBA8Buffer(image: tonal, maxPixel: 1400) else { return }
             let histogram = Histogram(buffer: buffer)
             let clipping = ClippingAnalyzer.analyze(buffer)
             let analysisMs = Date().timeIntervalSince(started) * 1000
@@ -464,6 +483,7 @@ final class ViewerModel {
     private func prefetch(around i: Int, generation gen: Int) {
         prefetchQueue.cancelAllOperations()
         let registry = registry, cache = imageCache, token = token, maxPixel = displayMaxPixel
+        let hdr = settings.showHDR
         let epoch = metadataEpoch, policy = memoryPolicy, focus = focus
         for offset in (direction >= 0 ? [1, -1, 2, -2] : [-1, 1, -2, 2]) {
             let j = i + offset
@@ -483,7 +503,7 @@ final class ViewerModel {
                     focus.noteMemorySkip()
                     return
                 }
-                if let display = ImageLoader.image(of: url, maxPixel: maxPixel) {
+                if let display = ImageLoader.image(of: url, maxPixel: maxPixel, hdr: hdr) {
                     cache.store(display, for: Self.key(url, .display))
                 }
             }
@@ -514,10 +534,10 @@ final class ViewerModel {
             imageQuality = .full
             return
         }
-        let gen = generation, cache = imageCache, token = token
+        let gen = generation, cache = imageCache, token = token, hdr = settings.showHDR
         interactiveQueue.addOperation {
             guard token.isCurrent(gen) else { return }
-            let full = cache.image(for: Self.key(url, .full)) ?? ImageLoader.image(of: url, maxPixel: nil)
+            let full = cache.image(for: Self.key(url, .full)) ?? ImageLoader.image(of: url, maxPixel: nil, hdr: hdr)
             guard let full else { return }
             cache.store(full, for: Self.key(url, .full))
             Task { @MainActor in
@@ -536,12 +556,15 @@ final class ViewerModel {
         isAnalysingSharpness = true
         interactiveQueue.addOperation {
             guard token.isCurrent(gen) else { return }
-            let full = cache.image(for: Self.key(url, .full)) ?? ImageLoader.image(of: url, maxPixel: nil)
+            // Sharpness is measured on the standard-range pixels: an HDR picture drawn into a
+            // grey bitmap would lose its bright detail to clipping.
+            let cached = cache.image(for: Self.key(url, .full)).flatMap { ImageLoader.isHDR($0) ? nil : $0 }
+            let full = cached ?? ImageLoader.image(of: url, maxPixel: nil)
             guard let full, let gray = Gray8Buffer(image: full) else {
                 Task { @MainActor in if self.generation == gen { self.isAnalysingSharpness = false } }
                 return
             }
-            cache.store(full, for: Self.key(url, .full))
+            if cache.image(for: Self.key(url, .full)) == nil { cache.store(full, for: Self.key(url, .full)) }
             let map = SharpnessAnalyzer.analyze(gray)
             let overlay = map.overlayImage(), soft = map.softOverlayImage()
             Task { @MainActor in

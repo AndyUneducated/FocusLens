@@ -44,6 +44,8 @@ final class Settings {
     var showPanel: Bool { didSet { defaults.set(showPanel, forKey: "showPanel") } }
     var showFilmstrip: Bool { didSet { defaults.set(showFilmstrip, forKey: "showFilmstrip") } }
     var mergePairs: Bool { didSet { defaults.set(mergePairs, forKey: "mergePairs") } }
+    /// Show HDR photos with their highlights above SDR white, on displays that can.
+    var showHDR: Bool { didSet { defaults.set(showHDR, forKey: "showHDR") } }
     var scrollMode: ScrollMode { didSet { defaults.set(scrollMode.rawValue, forKey: "scrollMode") } }
     var language: AppLanguage { didSet { defaults.set(language.rawValue, forKey: "language") } }
     var copyDestinationPath: String { didSet { defaults.set(copyDestinationPath, forKey: "copyDestination") } }
@@ -64,6 +66,7 @@ final class Settings {
         showPanel = defaults.object(forKey: "showPanel") as? Bool ?? true
         showFilmstrip = defaults.object(forKey: "showFilmstrip") as? Bool ?? true
         mergePairs = defaults.object(forKey: "mergePairs") as? Bool ?? true
+        showHDR = defaults.object(forKey: "showHDR") as? Bool ?? true
         scrollMode = ScrollMode(rawValue: defaults.string(forKey: "scrollMode") ?? "") ?? .zoom
         language = AppLanguage(rawValue: defaults.string(forKey: "language") ?? "") ?? .system
         copyDestinationPath = defaults.string(forKey: "copyDestination")

@@ -144,6 +144,8 @@ final class CanvasView: NSView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         if let f = fitted, f.source !== new.image { fitted = nil }
+        // Let the display use its extra brightness only for a picture that has highlights for it.
+        setLayerHDR(new.image.map(ImageLoader.isHDR) == true)
         imageLayer.contents = fitted?.image ?? new.image
         sharpnessLayer.contents = new.sharpnessOverlay
         sharpnessLayer.isHidden = new.sharpnessOverlay == nil
@@ -276,6 +278,17 @@ final class CanvasView: NSView {
         CATransaction.commit()
     }
 
+    /// Whether the layer is asking the display for HDR brightness, for tests.
+    private(set) var layerWantsHDR = false
+
+    private func setLayerHDR(_ on: Bool) {
+        layerWantsHDR = on
+        if #available(macOS 26.0, *) {
+            imageLayer.preferredDynamicRange = on ? .high : .standard
+        } else {
+            imageLayer.wantsExtendedDynamicRangeContent = on
+        }
+    }
     /// Width in pixels of the picture actually on the layer, for tests.
     var layerImageWidth: Int { (imageLayer.contents as! CGImage?)?.width ?? 0 }
 

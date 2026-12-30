@@ -148,6 +148,7 @@ struct ViewerView: View {
             OverlayToggle(isOn: $model.showHighlights, title: lang.text(.highlights), symbol: "sun.max", key: "H")
             OverlayToggle(isOn: $model.showShadows, title: lang.text(.shadows), symbol: "moon", key: "B")
             OverlayToggle(isOn: $model.isActualSize, title: lang.text(.actualSize), symbol: "plus.magnifyingglass", key: "Z")
+            OverlayToggle(isOn: $model.showHDR, title: "HDR", symbol: "sun.max.circle", key: "R")
         }
         ToolbarItemGroup(placement: .primaryAction) {
             Button { model.copyCurrent() } label: { Label(lang.text(.copyTo), systemImage: "square.on.square") }

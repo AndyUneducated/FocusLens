@@ -29,11 +29,15 @@ public enum ImageLoader {
 
     /// Decodes the real image data, scaled so its longer side is at most `maxPixel`.
     /// Pass `nil` for the full resolution.
-    public static func image(of url: URL, maxPixel: Int?) -> CGImage? {
+    ///
+    /// With `hdr`, a file that carries HDR (an iPhone gain map, an HLG or PQ picture) is decoded
+    /// with its highlights above SDR white; `isHDR` tells whether the result has any. Files
+    /// without HDR decode exactly as before.
+    public static func image(of url: URL, maxPixel: Int?, hdr: Bool = false) -> CGImage? {
         // Asked for a reduced size, the system RAW engine switches to a draft rendering that is
         // visibly softer. Develop the RAW in full and reduce that instead.
         if let maxPixel, PhotoLibrary.isRAW(url) {
-            guard let full = image(of: url, maxPixel: nil) else { return nil }
+            guard let full = image(of: url, maxPixel: nil, hdr: hdr) else { return nil }
             return resampled(full, maxPixel: maxPixel)
         }
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
@@ -45,8 +49,12 @@ public enum ImageLoader {
             kCGImageSourceShouldCacheImmediately: true,
         ]
         if let limit { options[kCGImageSourceThumbnailMaxPixelSize] = limit }
+        if hdr { options[kCGImageSourceDecodeRequest] = kCGImageSourceDecodeToHDR }
         return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
     }
+
+    /// True when the picture holds values brighter than SDR white.
+    public static func isHDR(_ image: CGImage) -> Bool { image.contentHeadroom > 1.001 }
 
     /// Reduces `image` so its longer side is at most `maxPixel`, with high-quality resampling.
     /// Returns the image itself when it is already small enough.
@@ -65,7 +73,8 @@ public enum ImageLoader {
     /// graphics card's own reduction (blending between half-size copies) is noticeably softer.
     public static func resampled(_ image: CGImage, width: Int, height: Int) -> CGImage? {
         guard width > 0, height > 0 else { return nil }
-        let deep = image.bitsPerComponent > 8
+        // HDR needs the extra precision even when the source is 8-bit: its codes span far more range.
+        let deep = image.bitsPerComponent > 8 || isHDR(image)
         var space = image.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!
         if space.model != .rgb || !space.supportsOutput { space = CGColorSpace(name: CGColorSpace.displayP3)! }
         var info = CGImageAlphaInfo.noneSkipLast.rawValue

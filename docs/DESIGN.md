@@ -155,8 +155,16 @@ Picture quality ranks above speed. Four rules follow from measurements on the sa
   (sRGB for the Sony HEIF, Display P3 for iPhone files and developed RAW) and stay deeper than
   8 bits when the source is; Core Animation colour-matches them to the display.
 
-Known gaps: HDR gain maps in iPhone files are not applied (the picture is shown in SDR), and a
-developed ProRAW comes back from the system in 8 bits per channel.
+- **HDR is shown as HDR.** With "Show HDR" on (the default), files are decoded with
+  `kCGImageSourceDecodeToHDR`; a picture whose content headroom exceeds 1 (an iPhone gain map, an
+  HLG or PQ file) is drawn on a layer that asks the display for extended brightness. Renditions
+  of an HDR picture are always 16 bits per channel. The histogram, the clipping figures and the
+  sharpness map are computed from the standard-range decode, exactly as with HDR off, so they do
+  not change with the switch. Turning HDR off decodes the photo again in standard range.
+
+Known gaps: a developed ProRAW comes back from the system in 8 bits per channel (its HDR
+rendition is widened to 16 bits for resampling, but the source precision is 8), and the embedded
+preview shown for the first moments is always standard range.
 
 ### Memory policy
 

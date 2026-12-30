@@ -249,6 +249,8 @@ def scenario_analysis():
         {"state": "clip"}, {"snapshot": "sony-clipping"},
         {"set": {"showHighlights": False, "showShadows": False, "showSharpness": True}},
         {"action": "last"}, {"wait": True}, {"sleep": 0.3}, {"state": "heic"}, {"snapshot": "heic-sharpness"},
+        {"set": {"showHDR": False}}, {"wait": True}, {"sleep": 0.3}, {"state": "heicSDR"},
+        {"set": {"showHDR": True}}, {"wait": True}, {"sleep": 0.3}, {"state": "heicHDR"},
         {"set": {"showSharpness": False, "showHighlights": True, "showShadows": True}},
         {"action": "previous"}, {"wait": True}, {"sleep": 0.3}, {"state": "proraw"}, {"snapshot": "proraw-clipping"},
     ], timeout=300)
@@ -270,6 +272,16 @@ def scenario_analysis():
         print(f"    Sony night shot: rendered highlights {c['highlights']*100:.2f} %, lost on sensor {c['sensorHighlights']*100:.2f} %")
     check("sensorHighlights" not in s["heic"].get("clipping", {}), "a HEIC without RAW makes no sensor claim")
     check(s["heic"]["sharpness"]["columns"] == 4284 // 32, "portrait sharpness map follows the orientation")
+    h, sd, hd = s["heic"]["hdr"], s["heicSDR"], s["heicHDR"]
+    check(h["shown"] and h["headroom"] > 2 and h["layerHigh"], f"an iPhone HEIC is shown in HDR by default (headroom {h['headroom']:.1f}x)")
+    check(not sd["hdr"]["shown"] and not sd["hdr"]["layerHigh"] and sd["hdr"]["headroom"] <= 1.001, "switching HDR off shows the standard-range picture")
+    check(hd["hdr"]["shown"] and hd["hdr"]["layerHigh"], "and switching it back on restores HDR")
+    a, b = sd["clipping"], hd["clipping"]
+    check(abs(a["highlights"] - b["highlights"]) < 0.002 and abs(a["shadows"] - b["shadows"]) < 0.002,
+          f"histogram and clipping are the same with HDR on or off ({a['highlights']*100:.2f} % / {b['highlights']*100:.2f} %)")
+    check(abs(s["heic"]["sharpness"]["peak"] - hd["sharpness"]["peak"]) < 0.02 if "sharpness" in hd else True, "sharpness does not depend on HDR")
+    check(not s["sharp"]["hdr"]["shown"] and not s["sharp"]["hdr"]["layerHigh"], "a photo without HDR data stays in standard range")
+    check(s["proraw"]["hdr"]["shown"], f"ProRAW is shown in HDR too (headroom {s['proraw']['hdr']['headroom']:.1f}x)")
 
 
 def scenario_keyboard():
@@ -284,6 +296,7 @@ def scenario_keyboard():
         {"key": "f"}, {"key": "h"}, {"key": "b"}, {"key": "s"}, {"key": "o"}, {"wait": True}, {"state": "toggled"},
         {"key": "z"}, {"wait": True}, {"sleep": 0.3}, {"state": "zoomed"},
         {"key": "z"}, {"key": "cmd-i"}, {"key": "cmd-t"}, {"sleep": 0.3}, {"state": "chrome"},
+        {"key": "r"}, {"wait": True}, {"state": "hdrOff"}, {"key": "r"}, {"wait": True}, {"state": "hdrOn"},
     ])
     if not s:
         return
@@ -294,6 +307,7 @@ def scenario_keyboard():
     o = s["toggled"]["overlays"]
     check(o == {"focus": False, "highlights": True, "shadows": True, "sharpness": True, "soft": True, "actualSize": False},
           f"F, H, B, S, O toggle the overlays: {o}")
+    check(s["chrome"]["hdr"]["enabled"] and not s["hdrOff"]["hdr"]["enabled"] and s["hdrOn"]["hdr"]["enabled"], "R toggles HDR display")
     check(s["zoomed"]["zoomPercent"] == 100, "Z zooms to 100 %")
     c = s["chrome"]
     check(c["zoomPercent"] < 100 and c["settings"]["showPanel"] is False and c["settings"]["showFilmstrip"] is False,

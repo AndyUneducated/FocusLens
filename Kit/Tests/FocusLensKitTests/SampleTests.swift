@@ -149,4 +149,27 @@ final class SampleTests: XCTestCase {
         XCTAssertEqual(try snapshot(), before, "no file may appear or disappear next to the photos")
         XCTAssertEqual(try stamps(), stampsBefore)
     }
+
+    // MARK: HDR
+
+    func testIPhoneHEICDecodesToHDROnlyWhenAsked() throws {
+        let url = try sample("IMG_4536.HEIC")
+        let sdr = try XCTUnwrap(ImageLoader.image(of: url, maxPixel: 1024))
+        let hdr = try XCTUnwrap(ImageLoader.image(of: url, maxPixel: 1024, hdr: true))
+        XCTAssertFalse(ImageLoader.isHDR(sdr))
+        XCTAssertTrue(ImageLoader.isHDR(hdr))
+        XCTAssertEqual(hdr.width, sdr.width)
+        XCTAssertEqual(hdr.height, sdr.height)
+        // Resampling for the screen must not flatten the highlights.
+        let copy = try XCTUnwrap(ImageLoader.resampled(hdr, width: hdr.width / 2, height: hdr.height / 2))
+        XCTAssertTrue(ImageLoader.isHDR(copy))
+        XCTAssertEqual(copy.contentHeadroom, hdr.contentHeadroom, accuracy: 0.01)
+        XCTAssertGreaterThan(copy.bitsPerComponent, 8)
+    }
+
+    func testAFileWithoutHDRDataIsNeverHDR() throws {
+        let url = try sample("DSC01502.HIF")
+        let image = try XCTUnwrap(ImageLoader.image(of: url, maxPixel: 1024, hdr: true))
+        XCTAssertFalse(ImageLoader.isHDR(image))
+    }
 }

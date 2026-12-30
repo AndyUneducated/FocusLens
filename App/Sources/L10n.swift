@@ -25,6 +25,7 @@ enum L: CaseIterable {
     case meterAverage, meterCenter, meterSpot, meterMultiSpot, meterPattern, meterPartial, meterOther
     case clippedHighlights, clippedShadows, sensorClipped, lostInNoise, analysing, unavailable
     case legendUnrecoverable, legendRecoverable, legendRendered, legendSharp
+    case showHDR, hdrShown, hdrNotShown, hdrDisplay
     case softAreas, legendSoft, softShare, focusCheck, focusSharp, focusSlightlySoft, focusSoft
     case unknownTime, timeZoneUnknown, zoneFromGPS, zoneFromPair
     case safeShutterOK, safeShutterSlow, safeShutterUnknown
@@ -138,6 +139,10 @@ enum L: CaseIterable {
         case .legendRecoverable: return "Recoverable from RAW"
         case .legendRendered: return "Clipped in this file"
         case .legendSharp: return "Sharp detail"
+        case .showHDR: return "Show HDR"
+        case .hdrDisplay: return "HDR display"
+        case .hdrShown: return "On, highlights above SDR white"
+        case .hdrNotShown: return "Off, shown in standard range"
         case .softAreas: return "Soft Areas"
         case .legendSoft: return "Out of focus or blurred"
         case .softShare: return "Soft areas"
@@ -297,6 +302,10 @@ enum L: CaseIterable {
         case .legendRecoverable: return "可从 RAW 恢复"
         case .legendRendered: return "此文件中已溢出"
         case .legendSharp: return "清晰的细节"
+        case .showHDR: return "显示 HDR"
+        case .hdrDisplay: return "HDR 显示"
+        case .hdrShown: return "开启，高光超出 SDR 白点"
+        case .hdrNotShown: return "关闭，按标准动态范围显示"
         case .softAreas: return "失焦区域"
         case .legendSoft: return "失焦或模糊"
         case .softShare: return "模糊区域占比"
