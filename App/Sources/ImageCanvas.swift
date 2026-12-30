@@ -15,16 +15,42 @@ struct CanvasContent {
     var softOverlay: CGImage?
     var highlightMask: CGImage?
     var shadowMask: CGImage?
-    var actualSize = false
-    /// Where 100 % zoom should land when it is switched on from the toolbar: the focus point.
+    /// The focus point, where 100 % lands when it is switched on from a fitted photo.
     var zoomAnchor: CGPoint?
+    /// The latest zoom the app asked for; the canvas carries it out once, when its number is new.
+    var zoomCommand: ZoomCommand?
+    /// What happens to the zoom when another photo comes on screen.
+    var photoChangeZoom: PhotoChangeZoom = .fit
+}
+
+/// A zoom the app asks the canvas for (toolbar, menu, slider). The canvas alone holds the zoom
+/// itself: two copies kept in step by callbacks is how a stale one came to overwrite a fresh one.
+struct ZoomCommand: Equatable {
+    enum Target: Equatable {
+        case fit
+        /// 100 %, centred on the focus point when coming from a fitted photo.
+        case actual
+        case percent(Double)
+    }
+    var id: Int
+    var target: Target
+}
+
+/// What the canvas reports back: the zoom on screen, in percent of real pixels.
+struct ZoomState: Equatable {
+    var percent: Double = 100
+    /// The zoom at which the whole photo fits the window: the lower limit.
+    var fitPercent: Double = 100
+    var isFit = true
+    var isActual = false
 }
 
 /// The photo surface: a layer-backed view with pinch / scroll / drag navigation.
 struct ImageCanvas: NSViewRepresentable {
     var content: CanvasContent
     var scrollMode: ScrollMode = .zoom
-    var onActualSizeChange: (Bool) -> Void
+    /// Called (after the fact, never during a view update) whenever the zoom on screen changes.
+    var onZoomState: (ZoomState) -> Void = { _ in }
     /// Called when the zoom shows more detail than the picture in `content` holds.
     var onNeedsFullResolution: () -> Void = {}
     /// Called with the zoom in percent whenever a gesture changes it.
@@ -34,7 +60,9 @@ struct ImageCanvas: NSViewRepresentable {
 
     func makeNSView(context: Context) -> CanvasView {
         let view = CanvasView()
-        view.onActualSizeChange = onActualSizeChange
+        view.onZoomState = onZoomState
+        // A command issued before this view existed is history, not something to carry out.
+        view.lastCommand = content.zoomCommand?.id ?? 0
         view.onNeedsFullResolution = onNeedsFullResolution
         view.onZoomChange = onZoomChange
         view.onNavigate = onNavigate
@@ -45,7 +73,7 @@ struct ImageCanvas: NSViewRepresentable {
     func updateNSView(_ view: CanvasView, context: Context) {
         view.onNavigate = onNavigate
         view.scrollMode = scrollMode
-        view.onActualSizeChange = onActualSizeChange
+        view.onZoomState = onZoomState
         view.onNeedsFullResolution = onNeedsFullResolution
         view.onZoomChange = onZoomChange
         view.apply(content)
@@ -53,7 +81,14 @@ struct ImageCanvas: NSViewRepresentable {
 }
 
 final class CanvasView: NSView {
-    var onActualSizeChange: ((Bool) -> Void)?
+    var onZoomState: ((ZoomState) -> Void)?
+    /// Number of the last zoom command carried out.
+    var lastCommand = 0
+    private var lastReported: ZoomState?
+    /// Set when a new photo should be centred on its focus point, which arrives with its metadata.
+    private var focusPending = false
+    /// The largest zoom: one photo pixel on 8 × 8 screen pixels.
+    static let maxZoom: CGFloat = 8
     var onNeedsFullResolution: (() -> Void)?
     var onZoomChange: ((Int) -> Void)?
     var onNavigate: ((Int) -> Void)?
@@ -133,21 +168,30 @@ final class CanvasView: NSView {
 
     func apply(_ new: CanvasContent) {
         let photoChanged = new.photoID != content.photoID
-        let wasActual = content.actualSize
         content = new
         if photoChanged {
-            scale = nil
-            center = CGPoint(x: 0.5, y: 0.5)
-        }
-        if new.actualSize != wasActual || photoChanged {
-            if new.actualSize, scale == nil || abs((scale ?? 0) - actualScale) > 0.0001 {
-                // Jump straight to the focus point: that is what 100 % is for.
-                if scale == nil, let anchor = new.zoomAnchor { center = anchor }
-                scale = actualScale
-            } else if !new.actualSize, !photoChanged, isAtActualSize {
+            switch new.photoChangeZoom {
+            case .fit:
                 scale = nil
-                center = CGPoint(x: 0.5, y: 0.5)
+            case .keep:
+                // Same zoom, same place: `scale` and `center` are per photo pixel and per photo
+                // size, so they carry over as they are.
+                break
+            case .focus:
+                focusPending = scale != nil
             }
+            if scale == nil {
+                center = CGPoint(x: 0.5, y: 0.5)
+                focusPending = false
+            }
+        }
+        if focusPending, let anchor = new.zoomAnchor {
+            center = anchor
+            focusPending = false
+        }
+        if let command = new.zoomCommand, command.id != lastCommand {
+            lastCommand = command.id
+            perform(command.target)
         }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
@@ -183,11 +227,14 @@ final class CanvasView: NSView {
     private var fitScale: CGFloat {
         let size = photoSize
         guard size.width > 0, size.height > 0, bounds.width > 0, bounds.height > 0 else { return 1 }
-        return min(bounds.width / size.width, bounds.height / size.height)
+        let fit = min(bounds.width / size.width, bounds.height / size.height)
+        // A photo smaller than the window is shown pixel for pixel, not blown up. Until the
+        // true size is known the picture in hand may be a small preview, so that one is fitted.
+        return content.pixelSize.width > 0 ? min(fit, actualScale) : fit
     }
 
     private var effectiveScale: CGFloat { scale ?? fitScale }
-    private var isAtActualSize: Bool { scale.map { abs($0 - actualScale) < 0.0001 } ?? false }
+    private var isAtActualSize: Bool { abs(effectiveScale - actualScale) < 0.0001 }
 
     private var contentRect: CGRect {
         let size = photoSize
@@ -233,6 +280,42 @@ final class CanvasView: NSView {
         layoutFocus(in: rect)
         CATransaction.commit()
         updateRendition(for: rect)
+        reportZoom()
+    }
+
+    /// Tells the app what the zoom is now. Sent on the next turn of the run loop, because this
+    /// runs inside view updates, where changing the app's state is not allowed.
+    private func reportZoom() {
+        let actual = actualScale
+        let state = ZoomState(percent: Double(effectiveScale / actual * 100), fitPercent: Double(fitScale / actual * 100),
+                              isFit: scale == nil, isActual: isAtActualSize)
+        guard state != lastReported else { return }
+        lastReported = state
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.lastReported == state else { return }
+            self.onZoomState?(state)
+        }
+    }
+
+    /// Carries out a zoom the app asked for.
+    private func perform(_ target: ZoomCommand.Target) {
+        let middle = CGPoint(x: bounds.midX, y: bounds.midY)
+        switch target {
+        case .fit:
+            zoom(to: nil, anchor: middle, animated: false, exact: true, gesture: false)
+        case .actual:
+            if scale == nil, let anchor = content.zoomAnchor, fitScale < actualScale {
+                // Jump straight to the focus point: that is what 100 % is for.
+                center = anchor
+                scale = actualScale
+                focusPending = false
+                relayout(animated: false)
+            } else {
+                zoom(to: actualScale, anchor: middle, animated: false, exact: true, gesture: false)
+            }
+        case .percent(let percent):
+            zoom(to: actualScale * CGFloat(percent) / 100, anchor: middle, animated: false, exact: true, gesture: false)
+        }
     }
 
     /// Keeps what is on screen as sharp as the file allows.
@@ -365,16 +448,20 @@ final class CanvasView: NSView {
     // MARK: Zooming
 
     /// Changes the zoom so that the photo point under `anchor` (view coordinates) stays put.
-    private func zoom(to newScale: CGFloat?, anchor: CGPoint, animated: Bool) {
+    ///
+    /// A gesture stops once at 100 % on its way past; an `exact` zoom (a preset, the slider) goes
+    /// where it was told. Only a `gesture` shows the zoom badge.
+    private func zoom(to newScale: CGFloat?, anchor: CGPoint, animated: Bool, exact: Bool = false, gesture: Bool = true) {
         let before = contentRect
         guard before.width > 0 else { return }
         let photoPoint = CGPoint(x: (anchor.x - before.minX) / before.width, y: (anchor.y - before.minY) / before.height)
-        let minScale = fitScale, maxScale = max(actualScale * 8, fitScale)
+        let minScale = fitScale, maxScale = max(actualScale * Self.maxZoom, fitScale)
+        focusPending = false
         if var s = newScale {
             // Passing 100 % stops there once: it is the one size where every photo pixel is a
             // screen pixel, and landing at 97 % or 103 % by accident costs sharpness.
             let old = effectiveScale, actual = actualScale
-            if abs(old - actual) > 0.0001, (old < actual) == (s >= actual) { s = actual }
+            if !exact, abs(old - actual) > 0.0001, (old < actual) == (s >= actual) { s = actual }
             let clamped = min(max(s, minScale), maxScale)
             scale = clamped <= minScale * 1.001 ? nil : clamped
         } else {
@@ -385,12 +472,7 @@ final class CanvasView: NSView {
         // Solve for the centre that puts `photoPoint` back under the anchor.
         center = CGPoint(x: photoPoint.x + (bounds.midX - anchor.x) / w, y: photoPoint.y + (bounds.midY - anchor.y) / h)
         relayout(animated: animated)
-        onZoomChange?(zoomPercent)
-        let nowActual = isAtActualSize
-        if nowActual != content.actualSize {
-            content.actualSize = nowActual
-            onActualSizeChange?(nowActual)
-        }
+        if gesture { onZoomChange?(zoomPercent) }
     }
 
     override func magnify(with event: NSEvent) {
@@ -412,6 +494,7 @@ final class CanvasView: NSView {
         }
         // "Does nothing": the wheel still pans a photo that is zoomed in, as any viewer does.
         guard scale != nil else { return }
+        focusPending = false
         let rect = contentRect
         let k: CGFloat = precise ? 1 : 10
         center.x -= event.scrollingDeltaX * k / rect.width
@@ -453,6 +536,7 @@ final class CanvasView: NSView {
 
     override func mouseDragged(with event: NSEvent) {
         guard scale != nil, let start = dragStart else { return }
+        focusPending = false
         let point = convert(event.locationInWindow, from: nil)
         let rect = contentRect
         center = CGPoint(x: start.center.x - (point.x - start.point.x) / rect.width,
@@ -468,4 +552,6 @@ final class CanvasView: NSView {
 
     /// Current zoom as a percentage of real pixels, for the toolbar and tests.
     var zoomPercent: Int { Int((effectiveScale / actualScale * 100).rounded()) }
+    /// The photo point at the middle of the view (0...1 from the top left), for tests.
+    var viewCenter: CGPoint { center }
 }

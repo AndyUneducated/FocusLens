@@ -73,16 +73,43 @@ enum E2ERunner {
                     default: throw ScriptError(description: "unknown flag \(key)")
                     }
                 }
+            } else if let zoom = step["zoom"] {
+                // What the toolbar's zoom control does: "fit", "in", "out", or a percentage.
+                switch zoom as? String {
+                case "fit": model.zoomToFit()
+                case "in": model.zoomStep(1)
+                case "out": model.zoomStep(-1)
+                default:
+                    guard let percent = (zoom as? NSNumber)?.doubleValue else { throw ScriptError(description: "unknown zoom \(zoom)") }
+                    model.zoom(toPercent: percent)
+                }
+                try await Task.sleep(for: .milliseconds(80))
+            } else if let on = step["zoomPopover"] as? Bool {
+                model.zoomPopoverOpen = on
+                try await Task.sleep(for: .milliseconds(700))
+            } else if let path = step["snapshotPopover"] as? String {
+                // A popover is its own small window, attached to the viewer; give it time to appear.
+                var popover: NSWindow?
+                for _ in 0..<40 where popover == nil {
+                    popover = (viewerWindow?.childWindows ?? []).first { $0.isVisible }
+                        ?? NSApp.windows.first { $0.isVisible && $0 !== viewerWindow && String(describing: type(of: $0)).contains("Popover") }
+                    if popover == nil { try await Task.sleep(for: .milliseconds(100)) }
+                }
+                guard let popover else {
+                    throw ScriptError(description: "no popover is open; windows: \(NSApp.windows.filter(\.isVisible).map { String(describing: type(of: $0)) })")
+                }
+                try snapshot(window: popover, to: path)
             } else if let values = step["setting"] as? [String: Any] {
                 for (key, value) in values {
                     switch key {
                     case "panelMode": model.settings.panelMode = PanelMode(rawValue: value as? String ?? "") ?? .docked
                     case "showPanel": model.settings.showPanel = value as? Bool ?? true
                     case "showFilmstrip": model.settings.showFilmstrip = value as? Bool ?? true
-                    case "mergePairs": model.settings.mergePairs = value as? Bool ?? true; model.regroup()
-                    case "pairDisplay": model.settings.pairDisplay = PairDisplay(rawValue: value as? String ?? "") ?? .raw; model.regroup()
+                    case "mergePairs": model.settings.mergePairs = value as? Bool ?? true
+                    case "pairDisplay": model.settings.pairDisplay = PairDisplay(rawValue: value as? String ?? "") ?? .raw
                     case "settingsTab": model.settings.settingsTab = SettingsTab(rawValue: value as? String ?? "") ?? .photos
                     case "mapLook": model.settings.mapLook = MapLook(rawValue: value as? String ?? "") ?? .satellite
+                    case "photoChangeZoom": model.settings.photoChangeZoom = PhotoChangeZoom(rawValue: value as? String ?? "") ?? .fit
                     case "scrollMode": model.settings.scrollMode = ScrollMode(rawValue: value as? String ?? "") ?? .zoom
                     case "language": model.settings.language = AppLanguage(rawValue: value as? String ?? "") ?? .system
                     case "copyDestination": model.settings.copyDestinationPath = (value as? String ?? "") as String
@@ -167,6 +194,7 @@ enum E2ERunner {
             "space": (" ", 49, []),
             "f": ("f", 3, []), "s": ("s", 1, []), "o": ("o", 31, []), "r": ("r", 15, []), "h": ("h", 4, []), "d": ("d", 2, []), "b": ("b", 11, []), "z": ("z", 6, []),
             "cmd-i": ("i", 34, [.command]), "cmd-t": ("t", 17, [.command]),
+            "cmd-plus": ("=", 24, [.command]), "cmd-minus": ("-", 27, [.command]), "cmd-0": ("0", 29, [.command]),
         ]
         guard let (characters, code, flags) = table[key], let window = viewerWindow,
               let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags,
@@ -302,6 +330,10 @@ enum E2ERunner {
             // Window coordinates with a top-left origin, in points, as a snapshot is laid out.
             s["photoRectInWindow"] = [Double(r.minX), Double(h - r.maxY), Double(r.width), Double(r.height)]
         }
+        if let canvas = findCanvas(viewerWindow?.contentView) { s["viewCenter"] = [Double(canvas.viewCenter.x), Double(canvas.viewCenter.y)] }
+        // What the toolbar shows, which must agree with the canvas.
+        s["zoom"] = ["percent": model.zoom.percent, "fitPercent": model.zoom.fitPercent, "isFit": model.zoom.isFit, "isActual": model.zoom.isActual]
+        s["photoChangeZoom"] = model.settings.photoChangeZoom.rawValue
         s["mapLook"] = model.settings.mapLook.rawValue
         s["pairDisplay"] = model.settings.pairDisplay.rawValue
         s["shownFile"] = model.current?.displayURL.lastPathComponent ?? ""

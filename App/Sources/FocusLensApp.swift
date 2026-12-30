@@ -51,6 +51,14 @@ struct FocusLensApp: App {
                 Toggle(lang.text(.highlights), isOn: $model.showHighlights).keyboardShortcut("h", modifiers: [])
                 Toggle(lang.text(.shadows), isOn: $model.showShadows).keyboardShortcut("b", modifiers: [])
                 Toggle(lang.text(.zoomActual), isOn: $model.isActualSize).keyboardShortcut("z", modifiers: [])
+                Button(lang.text(.zoomIn)) { model.zoomStep(1) }.keyboardShortcut("=", modifiers: .command)
+                Button(lang.text(.zoomOut)) { model.zoomStep(-1) }.keyboardShortcut("-", modifiers: .command)
+                Button(lang.text(.zoomToFit)) { model.zoomToFit() }.keyboardShortcut("0", modifiers: .command)
+                Picker(lang.text(.setPhotoChangeZoom), selection: $settings.photoChangeZoom) {
+                    Text(lang.text(.setPhotoChangeFit)).tag(PhotoChangeZoom.fit)
+                    Text(lang.text(.setPhotoChangeKeep)).tag(PhotoChangeZoom.keep)
+                    Text(lang.text(.setPhotoChangeFocus)).tag(PhotoChangeZoom.focus)
+                }
                 Toggle(lang.text(.showHDR), isOn: $model.showHDR).keyboardShortcut("r", modifiers: [])
                 Divider()
                 Toggle(lang.text(.toggleInfo), isOn: $settings.showPanel).keyboardShortcut("i")

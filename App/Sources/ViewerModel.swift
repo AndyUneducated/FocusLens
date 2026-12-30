@@ -111,12 +111,8 @@ final class ViewerModel {
             settings.showHDR = newValue
             prefetchQueue.cancelAllOperations()
             imageCache.removeAll()
-            // Same photo, decoded differently: keep the user at 100 % if that is where they are.
-            let wasActualSize = isActualSize
-            if !photos.isEmpty {
-                show(index, sameView: true)
-                if wasActualSize { isActualSize = true }
-            }
+            // Same photo, decoded differently: the canvas keeps its zoom, since the photo is the same.
+            if !photos.isEmpty { show(index, sameView: true) }
         }
     }
     /// True when the picture on screen holds highlights above SDR white.
@@ -127,8 +123,64 @@ final class ViewerModel {
     var showHighlights = false
     var showShadows = false
 
-    // Zoom: the canvas owns the gesture state; the model only carries the fit / 100 % intent.
-    var isActualSize = false { didSet { if isActualSize { ensureFullResolution() } } }
+    // Zoom: the canvas alone holds it. The model keeps what the canvas last reported, for the
+    // toolbar to show, and hands the canvas numbered commands. It never pushes a zoom *state*
+    // back: a second copy of the truth is what once reset the zoom in the middle of a gesture.
+    private(set) var zoom = ZoomState()
+    private(set) var zoomCommand: ZoomCommand?
+    /// The zoom control in the toolbar is open.
+    var zoomPopoverOpen = false
+    static let maxZoomPercent = 800.0
+
+    /// Called by the canvas after the zoom on screen changed.
+    func zoomReported(_ state: ZoomState) {
+        if zoom != state { zoom = state }
+    }
+
+    private func send(_ target: ZoomCommand.Target) {
+        zoomCommand = ZoomCommand(id: (zoomCommand?.id ?? 0) + 1, target: target)
+    }
+
+    func zoomToFit() {
+        send(.fit)
+        zoom.percent = zoom.fitPercent
+        zoom.isFit = true
+        zoom.isActual = abs(zoom.fitPercent - 100) < 0.01
+    }
+
+    /// Zooms to a percentage of real pixels, between "fits the window" and 800 %.
+    func zoom(toPercent percent: Double) {
+        let wanted = min(max(percent, zoom.fitPercent), Self.maxZoomPercent)
+        guard wanted > zoom.fitPercent * 1.001 else { return zoomToFit() }
+        send(.percent(wanted))
+        // Shown at once, so a slider being dragged does not wait for the canvas to answer.
+        zoom.percent = wanted
+        zoom.isFit = false
+        zoom.isActual = abs(wanted - 100) < 0.01
+        if wanted >= 100 { requestFullResolution() }
+    }
+
+    /// One step in (+1) or out (-1), stopping at 100 % on the way past.
+    func zoomStep(_ direction: Int) {
+        let current = zoom.percent
+        var next = direction > 0 ? current * 1.5 : current / 1.5
+        if abs(current - 100) > 0.5, (current < 100) != (next < 100) { next = 100 }
+        zoom(toPercent: next)
+    }
+
+    /// 100 %: one photo pixel on one screen pixel.
+    var isActualSize: Bool {
+        get { zoom.isActual }
+        set {
+            guard newValue != zoom.isActual else { return }
+            if newValue {
+                send(.actual)
+                requestFullResolution()
+            } else {
+                zoomToFit()
+            }
+        }
+    }
 
     var toast: String?
     private var toastTask: Task<Void, Never>?
@@ -183,6 +235,7 @@ final class ViewerModel {
         let screenPixels = NSScreen.screens.map { max($0.frame.width, $0.frame.height) * $0.backingScaleFactor }.max() ?? 3456
         displayMaxPixel = min(max(Int(screenPixels), 2048), 6016)
         watchMemoryPressure()
+        settings.onGroupingChange = { [weak self] in self?.regroup() }
     }
 
     /// `FOCUSLENS_SIMULATE_RAM_GB` lets tests run the policy of a smaller machine.
@@ -288,7 +341,6 @@ final class ViewerModel {
         decodeFailed = false
         isAnalysingSharpness = false
         isAnalysingSensor = false
-        isActualSize = false
         metadata = nil
         histogram = nil
         clipping = nil
@@ -311,6 +363,9 @@ final class ViewerModel {
         focus.move(to: i, direction: direction)
         let gen = token.advance()
         generation = gen
+        // The canvas will stay zoomed in on this photo and ask for every pixel of it; until it
+        // has, the photo is not finished loading (the end-to-end runner waits on this).
+        if !zoom.isFit, zoom.percent >= 99.9, sameView || settings.photoChangeZoom != .fit { expectFullGeneration = gen }
         index = i
         let photo = photos[i]
         let url = photo.displayURL
@@ -325,7 +380,6 @@ final class ViewerModel {
         softOverlay = nil
         isAnalysingSharpness = false
         isAnalysingSensor = false
-        isActualSize = false
         imagePixelSize = .zero
 
         // Whatever is already in memory goes on screen within this run-loop turn.
@@ -427,7 +481,7 @@ final class ViewerModel {
                 // Only now, with the current photo done, start decoding its neighbours in full.
                 self.prefetch(around: i, generation: gen)
                 self.previewQueue.isSuspended = false
-                if self.isActualSize { self.ensureFullResolution() }
+                if self.fullRequestedGeneration == self.generation { self.ensureFullResolution() }
                 if self.showSharpness || self.showSoft { self.ensureSharpness() }
             }
             // Tonal analysis runs on a small copy, so it is ready moments after the picture.
@@ -541,6 +595,7 @@ final class ViewerModel {
     // MARK: On-demand work
 
     private var fullRequestedGeneration = -1
+    private var expectFullGeneration = -1
 
     /// The canvas is showing the photo larger than the picture it was given has pixels for.
     func requestFullResolution() {
@@ -641,7 +696,9 @@ final class ViewerModel {
     var isSettled: Bool {
         guard current != nil else { return true }
         if decodeFailed { return metadata != nil }
-        let imageReady = isActualSize ? imageQuality == .full : imageQuality >= .display
+        let stillSmall = image.map { CGFloat($0.width) < imagePixelSize.width - 1 } ?? true
+        let wantsFull = fullRequestedGeneration == generation || (expectFullGeneration == generation && stillSmall)
+        let imageReady = wantsFull ? imageQuality == .full : imageQuality >= .display
         let sharpnessReady = !(showSharpness || showSoft) || sharpness != nil
         return imageReady && metadata != nil && histogram != nil && sharpnessReady && !isAnalysingSensor
     }

@@ -79,7 +79,7 @@ struct ViewerView: View {
             ImageCanvas(
                 content: canvasContent,
                 scrollMode: settings.scrollMode,
-                onActualSizeChange: { actual in if model.isActualSize != actual { model.isActualSize = actual } },
+                onZoomState: { state in model.zoomReported(state) },
                 onNeedsFullResolution: { model.requestFullResolution() },
                 onZoomChange: { percent in showZoom(percent) },
                 onNavigate: { step in if step > 0 { model.next() } else { model.previous() } }
@@ -98,7 +98,8 @@ struct ViewerView: View {
         if model.showSoft { c.softOverlay = model.softOverlay }
         if model.showHighlights { c.highlightMask = model.clipping?.highlightMask }
         if model.showShadows { c.shadowMask = model.clipping?.shadowMask }
-        c.actualSize = model.isActualSize
+        c.zoomCommand = model.zoomCommand
+        c.photoChangeZoom = settings.photoChangeZoom
         if let frame = model.metadata?.focus?.frame, model.metadata?.focus?.precision == .exact {
             c.zoomAnchor = CGPoint(x: frame.midX, y: frame.midY)
         }
@@ -186,10 +187,8 @@ struct ViewerView: View {
                     OverlayToggle(isOn: $model.showShadows, title: lang.text(.shadows), symbol: "moon", key: "B")
                 }
                 Divider().frame(height: 18)
-                ControlGroup {
-                    OverlayToggle(isOn: $model.isActualSize, title: lang.text(.actualSize), symbol: "plus.magnifyingglass", key: "Z")
-                    OverlayToggle(isOn: $model.showHDR, title: "HDR", symbol: nil, key: "R")
-                }
+                ZoomControl()
+                OverlayToggle(isOn: $model.showHDR, title: "HDR", symbol: nil, key: "R")
             }
             .accessibilityIdentifier("overlayToolbar")
         }
@@ -231,6 +230,89 @@ private struct OverlayToggle: View {
         }
         .toggleStyle(.button)
         .help("\(title)  (\(key))")
+    }
+}
+
+/// The zoom on screen, as a toolbar button that opens a slider, presets and the choice of what
+/// the zoom does when another photo comes up.
+private struct ZoomControl: View {
+    @Environment(ViewerModel.self) private var model
+
+    var body: some View {
+        @Bindable var model = model
+        let lang = model.settings.language
+        Button { model.zoomPopoverOpen.toggle() } label: {
+            HStack(spacing: 3) {
+                Text("\(Int(model.zoom.percent.rounded()))%").font(.system(size: 11, weight: .semibold).monospacedDigit())
+                Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold))
+            }
+            .frame(minWidth: 46)
+        }
+        .help("\(lang.text(.zoom))  (Z · ⌘+ · ⌘− · ⌘0)")
+        .accessibilityIdentifier("zoomButton")
+        .popover(isPresented: $model.zoomPopoverOpen, arrowEdge: .bottom) {
+            ZoomPopover().environment(model)
+        }
+    }
+}
+
+private struct ZoomPopover: View {
+    @Environment(ViewerModel.self) private var model
+
+    /// The slider runs evenly over doublings, from "fits the window" to 800 %.
+    private var slider: Binding<Double> {
+        let low = log(max(1, model.zoom.fitPercent)), high = log(ViewerModel.maxZoomPercent)
+        return Binding(
+            get: { high > low ? (log(max(1, model.zoom.percent)) - low) / (high - low) : 0 },
+            set: { value in
+                var percent = exp(low + value * (high - low))
+                // 100 % is the one zoom worth landing on exactly.
+                if abs(log(percent / 100)) < 0.04 { percent = 100 }
+                model.zoom(toPercent: percent)
+            })
+    }
+
+    var body: some View {
+        @Bindable var settings = model.settings
+        let lang = settings.language
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                Button { model.zoomStep(-1) } label: { Image(systemName: "minus") }
+                    .buttonStyle(.borderless).help("\(lang.text(.zoomOut))  (⌘−)")
+                Slider(value: slider, in: 0...1).accessibilityIdentifier("zoomSlider")
+                Button { model.zoomStep(1) } label: { Image(systemName: "plus") }
+                    .buttonStyle(.borderless).help("\(lang.text(.zoomIn))  (⌘+)")
+                Text("\(Int(model.zoom.percent.rounded()))%")
+                    .font(.system(size: 13, weight: .semibold).monospacedDigit())
+                    .frame(width: 48, alignment: .trailing)
+            }
+            HStack(spacing: 6) {
+                preset(lang.text(.fit), selected: model.zoom.isFit) { model.zoomToFit() }
+                ForEach([100.0, 200, 400, 800], id: \.self) { percent in
+                    preset("\(Int(percent))%", selected: !model.zoom.isFit && abs(model.zoom.percent - percent) < 0.5) {
+                        if percent == 100 { model.isActualSize = true } else { model.zoom(toPercent: percent) }
+                    }
+                }
+            }
+            Divider()
+            Text(lang.text(.setPhotoChangeZoom)).font(.system(size: 11)).foregroundStyle(.secondary)
+            Picker(lang.text(.setPhotoChangeZoom), selection: $settings.photoChangeZoom) {
+                Text(lang.text(.setPhotoChangeFit)).tag(PhotoChangeZoom.fit)
+                Text(lang.text(.setPhotoChangeKeep)).tag(PhotoChangeZoom.keep)
+                Text(lang.text(.setPhotoChangeFocus)).tag(PhotoChangeZoom.focus)
+            }
+            .pickerStyle(.radioGroup)
+            .labelsHidden()
+        }
+        .padding(14)
+        .frame(width: 320)
+    }
+
+    private func preset(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) { Text(title).font(.system(size: 12, weight: selected ? .semibold : .regular)).frame(maxWidth: .infinity) }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .tint(selected ? .accentColor : nil)
     }
 }
 

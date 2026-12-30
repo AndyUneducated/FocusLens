@@ -24,13 +24,11 @@ struct SettingsView: View {
         return Form {
             Section {
                 Toggle(lang.text(.setMergePairs), isOn: $settings.mergePairs)
-                    .onChange(of: settings.mergePairs) { _, _ in model.regroup() }
                 Picker(lang.text(.setPairDisplay), selection: $settings.pairDisplay) {
                     Text(lang.text(.setPairRAW)).tag(PairDisplay.raw)
                     Text(lang.text(.setPairRendered)).tag(PairDisplay.rendered)
                 }
                 .disabled(!settings.mergePairs)
-                .onChange(of: settings.pairDisplay) { _, _ in model.regroup() }
             } footer: {
                 Text(lang.text(.setMergePairsHelp)).font(.callout).foregroundStyle(.secondary)
             }
@@ -93,6 +91,15 @@ struct SettingsView: View {
                 }
             } footer: {
                 Text(lang.text(.setScrollHelp)).font(.callout).foregroundStyle(.secondary)
+            }
+            Section {
+                Picker(lang.text(.setPhotoChangeZoom), selection: $settings.photoChangeZoom) {
+                    Text(lang.text(.setPhotoChangeFit)).tag(PhotoChangeZoom.fit)
+                    Text(lang.text(.setPhotoChangeKeep)).tag(PhotoChangeZoom.keep)
+                    Text(lang.text(.setPhotoChangeFocus)).tag(PhotoChangeZoom.focus)
+                }
+            } footer: {
+                Text(lang.text(.setPhotoChangeHelp)).font(.callout).foregroundStyle(.secondary)
             }
             Section {
                 LabeledContent(lang.text(.setCopyDestination)) {

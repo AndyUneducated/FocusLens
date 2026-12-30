@@ -70,8 +70,9 @@ def run(name, steps, timeout=180):
         step = dict(step)
         if "snapshot" in step:
             step["snapshot"] = os.path.join(OUT, f"{name}-{step['snapshot']}.png")
-        if "snapshotSettings" in step:
-            step["snapshotSettings"] = os.path.join(OUT, f"{name}-{step['snapshotSettings']}.png")
+        for key in ("snapshotSettings", "snapshotPopover"):
+            if key in step:
+                step[key] = os.path.join(OUT, f"{name}-{step[key]}.png")
         if "fidelity" in step:
             label = "fidelity-" + step["fidelity"]
             step["fidelity"] = os.path.join(OUT, f"{name}-{label}.json")
@@ -491,6 +492,87 @@ def scenario_scroll():
     check(i["index"] == 1 and i["zoomPercent"] == s["wheelPrevious"]["zoomPercent"], "in 'does nothing' mode the wheel is ignored")
 
 
+def scenario_zoom():
+    """Zoom: the wheel passes 100 % without snapping back, limits, the toolbar control, keeping the zoom between photos."""
+    up = [x for i in range(1, 41) for x in ({"scroll": 1}, {"state": f"up{i:02d}"})]
+    down = [x for i in range(1, 46) for x in ({"scroll": -1}, {"state": f"down{i:02d}"})]
+    s = run("zoom", [
+        WINDOW, {"open": sample("DSC01502.HIF")}, {"wait": True}, {"sleep": 0.4}, {"state": "start"},
+        *up, {"sleep": 0.3}, {"state": "top"}, *down, {"sleep": 0.3}, {"state": "bottom"},
+        # The toolbar control: exact percentages, limits, steps.
+        {"zoom": 250}, {"wait": True}, {"sleep": 0.3}, {"state": "at250"},
+        {"set": {"showHDR": False}}, {"wait": True}, {"sleep": 0.4}, {"state": "hdrOff250"},
+        {"set": {"showHDR": True}}, {"wait": True}, {"sleep": 0.4},
+        {"resize": [1200, 800]}, {"sleep": 0.3}, {"state": "resized250"}, WINDOW, {"sleep": 0.3},
+        {"key": "z"}, {"sleep": 0.3}, {"state": "zFrom250"},
+        {"key": "z"}, {"sleep": 0.3}, {"state": "zAgain"},
+        {"zoom": 5000}, {"sleep": 0.3}, {"state": "tooFar"},
+        {"zoom": 1}, {"sleep": 0.3}, {"state": "tooSmall"},
+        {"key": "cmd-plus"}, {"sleep": 0.2}, {"state": "plus1"}, {"key": "cmd-plus"}, {"key": "cmd-plus"}, {"key": "cmd-plus"}, {"sleep": 0.2}, {"state": "plus4"},
+        {"key": "cmd-plus"}, {"sleep": 0.2}, {"state": "plus5"}, {"key": "cmd-minus"}, {"sleep": 0.2}, {"state": "minus1"},
+        {"key": "cmd-0"}, {"sleep": 0.3}, {"state": "cmd0"},
+        {"zoomPopover": True}, {"snapshotPopover": "popover"}, {"zoomPopover": False},
+        # Changing photos: fit (default), keep zoom and position, keep zoom at the focus point.
+        {"set": {"isActualSize": True}}, {"wait": True}, {"sleep": 0.3}, {"state": "focus100"},
+        {"action": "next"}, {"wait": True}, {"sleep": 0.3}, {"state": "nextFit"},
+        {"action": "previous"}, {"wait": True}, {"setting": {"photoChangeZoom": "keep"}},
+        {"set": {"isActualSize": True}}, {"wait": True}, {"zoom": 200}, {"sleep": 0.3}, {"state": "keepBefore"},
+        {"action": "next"}, {"wait": True}, {"sleep": 0.5}, {"state": "keepNext"},
+        {"action": "next"}, {"wait": True}, {"sleep": 0.5}, {"state": "keepNext2"},
+        {"setting": {"photoChangeZoom": "focus"}}, {"action": "first"}, {"wait": True}, {"sleep": 0.5}, {"state": "focusFirst"},
+        {"zoom": "fit"}, {"sleep": 0.2}, {"action": "next"}, {"wait": True}, {"sleep": 0.3}, {"state": "fitStaysFit"},
+    ])
+    if not s:
+        return
+    fit = s["start"]["zoomPercent"]
+    ups = [s[f"up{i:02d}"]["zoomPercent"] for i in range(1, 41)]
+    downs = [s[f"down{i:02d}"]["zoomPercent"] for i in range(1, 46)]
+    check(all(b >= a for a, b in zip([fit] + ups, ups)), f"wheel up never jumps back ({fit}% … {ups[-1]}%)")
+    check(100 in ups and ups.index(100) < len(ups) - 1 and ups[ups.index(100) + 1] > 100, "the wheel stops at 100 % once, then goes on past it")
+    check(ups[-1] == 800 and s["top"]["zoomPercent"] == 800, f"the wheel stops at the 800 % limit (got {ups[-1]}%)")
+    check(all(b <= a for a, b in zip([800] + downs, downs)), "wheel down never jumps forward")
+    check(100 in downs and downs[-1] == fit and s["bottom"]["zoom"]["isFit"], f"wheel down passes 100 % and ends fitted ({downs[-1]}%)")
+    for label in ("top", "bottom", "at250", "zFrom250", "zAgain", "tooFar", "plus4", "cmd0", "keepNext"):
+        check(round(s[label]["zoom"]["percent"]) == s[label]["zoomPercent"],
+              f"the toolbar shows the zoom on screen at '{label}' ({s[label]['zoom']['percent']:.0f}% / {s[label]['zoomPercent']}%)")
+    a = s["at250"]
+    check(a["zoomPercent"] == 250 and a["renditionSize"][0] == a["pixelSize"][0], "an exact zoom of 250 % is applied and loads the full resolution")
+    check(s["hdrOff250"]["zoomPercent"] == 250 and not s["hdrOff250"]["hdr"]["enabled"], "switching HDR keeps the zoom")
+    check(s["resized250"]["zoomPercent"] == 250, "resizing the window keeps the zoom")
+    check(s["zFrom250"]["zoomPercent"] == 100 and s["zFrom250"]["overlays"]["actualSize"], "Z from 250 % goes to 100 %")
+    check(s["zAgain"]["zoomPercent"] == fit and not s["zAgain"]["overlays"]["actualSize"], "Z again returns to fit")
+    check(s["tooFar"]["zoomPercent"] == 800, "a zoom beyond the limit stops at 800 %")
+    check(s["tooSmall"]["zoomPercent"] == fit and s["tooSmall"]["zoom"]["isFit"], "a zoom below fit stops at fit")
+    check(fit < s["plus1"]["zoomPercent"] < 100 and s["plus4"]["zoomPercent"] == 100, f"⌘+ steps in and stops at 100 % ({s['plus1']['zoomPercent']}%, then {s['plus4']['zoomPercent']}%)")
+    check(s["plus5"]["zoomPercent"] == 150 and s["minus1"]["zoomPercent"] == 100, "⌘+ goes on past 100 %, ⌘− comes back to it")
+    check(s["cmd0"]["zoomPercent"] == fit, "⌘0 fits the window")
+    check(os.path.exists(os.path.join(OUT, "zoom-popover.png")), "the zoom control opens from the toolbar")
+    frame = s["focus100"]["metadata"]["focus"]["frame"]
+    target = (frame[0] + frame[2] / 2, frame[1] + frame[3] / 2)
+    near = lambda c, t: abs(c[0] - t[0]) < 0.02 and abs(c[1] - t[1]) < 0.02
+
+    def reachable(state, point):
+        """The focus point, moved in as far as the photo's edge allows the view to be centred on it."""
+        out = []
+        for axis in (0, 1):
+            shown = state["pixelSize"][axis] * state["zoomPercent"] / 100 / state["backingScale"]
+            half = min(0.5, state["canvasSize"][axis] / shown / 2)
+            out.append(min(max(point[axis], half), 1 - half))
+        return out
+
+    check(near(s["focus100"]["viewCenter"], reachable(s["focus100"], target)), "100 % from fit lands on the focus point")
+    check(s["nextFit"]["zoom"]["isFit"] and s["nextFit"]["index"] == 1, "by default the next photo is fitted to the window")
+    kb, kn, k2 = s["keepBefore"], s["keepNext"], s["keepNext2"]
+    check(kn["index"] == 1 and kn["zoomPercent"] == 200 and near(kn["viewCenter"], kb["viewCenter"]),
+          f"'keep zoom and position' shows the next photo at the same zoom and place ({kn['zoomPercent']}% at {kn['viewCenter'][0]:.2f}, {kn['viewCenter'][1]:.2f})")
+    check(k2["index"] == 2 and k2["zoomPercent"] == 200, "and the one after it")
+    check(kn["renditionSize"][0] == kn["pixelSize"][0], "a photo that stays zoomed in loads its full resolution")
+    ff = s["focusFirst"]
+    check(ff["index"] == 0 and ff["zoomPercent"] == 200 and near(ff["viewCenter"], reachable(ff, target)),
+          f"'keep zoom, go to the focus point' centres the photo on its own focus point ({ff['viewCenter'][0]:.2f}, {ff['viewCenter'][1]:.2f})")
+    check(s["fitStaysFit"]["zoom"]["isFit"], "a fitted photo stays fitted whatever the setting")
+
+
 HEAVY = os.environ.get("FOCUSLENS_HEAVY", "")
 
 
@@ -591,6 +673,7 @@ SCENARIOS = {
     "demo": scenario_demo,
     "scale": scenario_scale,
     "scroll": scenario_scroll,
+    "zoom": scenario_zoom,
     "browse": scenario_browse,
     "speed": scenario_speed,
     "keyboard": scenario_keyboard,

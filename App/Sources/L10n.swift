@@ -38,6 +38,7 @@ enum L: CaseIterable {
     // Settings
     case setGeneral, setPanel, setPanelMode, setDocked, setFloating, setFilmstrip, setShowPanel, setMergePairs, setMergePairsHelp
     case setScroll, setScrollNone, setScrollZoom, setScrollNavigate, setScrollHelp
+    case zoom, zoomIn, zoomOut, setPhotoChangeZoom, setPhotoChangeFit, setPhotoChangeKeep, setPhotoChangeFocus, setPhotoChangeHelp
     case setCopyDestination, setChoose, setLanguage, setLangSystem, setLangEnglish, setLangChinese
     case setResetLayout, setReadOnlyNote
     case posTop, posBottom, posLeft, posRight, posCenter
@@ -205,6 +206,14 @@ enum L: CaseIterable {
         case .setScrollNone: return "Does nothing"
         case .setScrollZoom: return "Zooms in and out"
         case .setScrollNavigate: return "Previous / next photo"
+        case .zoom: return "Zoom"
+        case .zoomIn: return "Zoom In"
+        case .zoomOut: return "Zoom Out"
+        case .setPhotoChangeZoom: return "When changing photos"
+        case .setPhotoChangeFit: return "Fit the window"
+        case .setPhotoChangeKeep: return "Keep zoom and position"
+        case .setPhotoChangeFocus: return "Keep zoom, go to the focus point"
+        case .setPhotoChangeHelp: return "Keeping the zoom shows the same spot of every photo, or each photo's own focus point, at the same magnification. A zoomed-in photo needs every pixel loaded, so it sharpens a moment after it appears."
         case .setScrollHelp: return "Applies to a mouse wheel and to two-finger scrolling. Holding ⌘ or ⌥ while scrolling always zooms. Pinch, double-click and drag work in every mode."
         case .setLanguage: return "Language"
         case .setLangSystem: return "System"
@@ -229,7 +238,7 @@ enum L: CaseIterable {
         case .highlights: return "过曝"
         case .shadows: return "欠曝"
         case .actualSize: return "100%"
-        case .fit: return "适应窗口"
+        case .fit: return "适应"
         case .copyTo: return "复制到"
         case .info: return "信息"
         case .settings: return "设置"
@@ -383,6 +392,14 @@ enum L: CaseIterable {
         case .setScrollNone: return "什么也不做"
         case .setScrollZoom: return "放大和缩小"
         case .setScrollNavigate: return "切换上一张 / 下一张"
+        case .zoom: return "缩放"
+        case .zoomIn: return "放大"
+        case .zoomOut: return "缩小"
+        case .setPhotoChangeZoom: return "切换照片时"
+        case .setPhotoChangeFit: return "回到适应窗口"
+        case .setPhotoChangeKeep: return "保持缩放和位置"
+        case .setPhotoChangeFocus: return "保持缩放，跳到对焦点"
+        case .setPhotoChangeHelp: return "保持缩放时，每张照片都以同样的倍数显示同一个位置，或各自的对焦点。放大状态下需要加载全部像素，所以照片出现后片刻才会变清晰。"
         case .setScrollHelp: return "对鼠标滚轮和触控板双指滚动都生效。按住 ⌘ 或 ⌥ 滚动始终是缩放。捏合、双击和拖动在任何模式下都可用。"
         case .setLanguage: return "语言"
         case .setLangSystem: return "跟随系统"

@@ -44,6 +44,17 @@ enum ScrollMode: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
+/// What happens to the zoom when another photo comes on screen.
+enum PhotoChangeZoom: String, CaseIterable, Identifiable {
+    /// Every photo starts fitted to the window.
+    case fit
+    /// The next photo is shown at the same zoom and the same place.
+    case keep
+    /// The next photo is shown at the same zoom, centred on its own focus point.
+    case focus
+    var id: String { rawValue }
+}
+
 enum AppLanguage: String, CaseIterable, Identifiable {
     case system, english, chinese
     var id: String { rawValue }
@@ -64,13 +75,17 @@ final class Settings {
     var panelMode: PanelMode { didSet { defaults.set(panelMode.rawValue, forKey: "panelMode") } }
     var showPanel: Bool { didSet { defaults.set(showPanel, forKey: "showPanel") } }
     var showFilmstrip: Bool { didSet { defaults.set(showFilmstrip, forKey: "showFilmstrip") } }
-    var mergePairs: Bool { didSet { defaults.set(mergePairs, forKey: "mergePairs") } }
+    var mergePairs: Bool { didSet { defaults.set(mergePairs, forKey: "mergePairs"); if mergePairs != oldValue { onGroupingChange?() } } }
+    /// Called when a setting that decides how files are grouped into photos changes. The list of
+    /// photos follows the setting itself, whoever changed it, not one particular switch.
+    @ObservationIgnored var onGroupingChange: (() -> Void)?
     /// Show HDR photos with their highlights above SDR white, on displays that can.
     var showHDR: Bool { didSet { defaults.set(showHDR, forKey: "showHDR") } }
     var scrollMode: ScrollMode { didSet { defaults.set(scrollMode.rawValue, forKey: "scrollMode") } }
+    var photoChangeZoom: PhotoChangeZoom { didSet { defaults.set(photoChangeZoom.rawValue, forKey: "photoChangeZoom") } }
     /// The Settings page in front; not remembered between launches.
     var settingsTab: SettingsTab = .photos
-    var pairDisplay: PairDisplay { didSet { defaults.set(pairDisplay.rawValue, forKey: "pairDisplay") } }
+    var pairDisplay: PairDisplay { didSet { defaults.set(pairDisplay.rawValue, forKey: "pairDisplay"); if pairDisplay != oldValue { onGroupingChange?() } } }
     var mapLook: MapLook { didSet { defaults.set(mapLook.rawValue, forKey: "mapLook") } }
     var language: AppLanguage { didSet { defaults.set(language.rawValue, forKey: "language") } }
     var copyDestinationPath: String { didSet { defaults.set(copyDestinationPath, forKey: "copyDestination") } }
@@ -93,6 +108,7 @@ final class Settings {
         mergePairs = defaults.object(forKey: "mergePairs") as? Bool ?? true
         showHDR = defaults.object(forKey: "showHDR") as? Bool ?? true
         scrollMode = ScrollMode(rawValue: defaults.string(forKey: "scrollMode") ?? "") ?? .zoom
+        photoChangeZoom = PhotoChangeZoom(rawValue: defaults.string(forKey: "photoChangeZoom") ?? "") ?? .fit
         pairDisplay = PairDisplay(rawValue: defaults.string(forKey: "pairDisplay") ?? "") ?? .raw
         mapLook = MapLook(rawValue: defaults.string(forKey: "mapLook") ?? "") ?? .satellite
         language = AppLanguage(rawValue: defaults.string(forKey: "language") ?? "") ?? .system

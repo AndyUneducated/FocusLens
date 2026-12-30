@@ -171,7 +171,22 @@ mean difference of 16 × 16 block averages. Measured on the sample files, the sc
 of the reference detail at fit, at a wheel-zoomed size and at 100%, with tone within 1.1 / 255.
 
 Zooming past 100% stops there once, so a gesture cannot land at 97% or 103% by accident, and the
-zoom level is shown for a moment after every zoom gesture.
+zoom level is shown for a moment after every zoom gesture. The zoom runs from "fits the window"
+to 800%; a photo smaller than the window is shown at 100%, not enlarged.
+
+**The canvas alone holds the zoom.** The app keeps only what the canvas last reported (for the
+toolbar) and sends it numbered commands (fit, 100%, a percentage); it never pushes a zoom state
+back. Versions 1.2.0 to 1.2.2 kept a second copy, a "100%" flag in the app model, in step with the
+canvas through callbacks. The zoom badge made SwiftUI update the canvas in the middle of a wheel
+event, while that flag still held its old value, and the stale flag overwrote the new zoom: one
+notch past 100% snapped the photo back to fit, then to the focus point. The tests missed it
+because none of them scrolled past 100%. The `zoom` scenario now goes notch by notch from fit to
+the limit and back. The same rule is applied to the photo list: it follows the grouping settings
+themselves, not a switch in the Settings window that happened to call for a regroup.
+
+When the photo changes, the zoom either returns to fit (default), stays with the same position
+(zoom and position are stored per photo pixel and per photo size, so they carry over), or stays
+and moves to the new photo's focus point once its metadata arrives.
 
 A merged RAW + rendered pair shows the RAW by default, because it holds the most detail (on the
 60 MP sample, about 12% more fine detail at 100% than the camera's HEIF) and its highlight range
@@ -311,7 +326,9 @@ Made by the implementer, open to change:
 ### Toolbar and Settings
 
 The toolbar switches are icons in three groups: focus (focus point, sharp areas, soft areas),
-exposure (highlights, shadows) and display (100%, HDR). Names and keys appear on hover. Settings
+exposure (highlights, shadows) and display (zoom, HDR). The zoom button shows the zoom on screen
+and opens a slider from fit to 800%, presets, and what the zoom does when the photo changes.
+Names and keys appear on hover. Settings
 is four short pages (Photos, Interface, Controls, General) instead of one long form; where the
 info panel sits and whether the filmstrip shows are chosen from small drawings of the window.
 
