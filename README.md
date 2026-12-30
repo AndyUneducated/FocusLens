@@ -47,7 +47,8 @@ quickly, which ones are sharp, focused where you meant, and exposed within what 
 - Open any photo and walk its folder in the same window with `←` `→`; no window per file
 - The next and previous photos are decoded ahead of time, so an arrow press paints from memory
 - Look-ahead is sized to the Mac's memory and stops by itself when memory runs short
-- A RAW + HEIF/JPEG pair (`DSC01502.ARW` + `DSC01502.HIF`) can be one photo or two; your choice
+- A RAW + HEIF/JPEG pair (`DSC01502.ARW` + `DSC01502.HIF`) can be one photo or two, and a merged
+  pair shows the RAW (the most detail) or the camera's own file (the colours as shot); your choice
 - Optional filmstrip, 100% zoom that jumps to the focus point, pinch and scroll to zoom and pan
 
 **Information panel**

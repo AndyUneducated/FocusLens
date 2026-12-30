@@ -234,7 +234,7 @@ final class ViewerModel {
             folder = url.deletingLastPathComponent()
             files = PhotoLibrary.imageFiles(in: url.deletingLastPathComponent())
         }
-        photos = PhotoLibrary.photos(from: files, mergePairs: settings.mergePairs)
+        photos = PhotoLibrary.photos(from: files, mergePairs: settings.mergePairs, showRAW: settings.pairDisplay == .raw)
         lastListingMs = Date().timeIntervalSince(listingStarted) * 1000
         if photos.isEmpty, !isDirectory.boolValue, PhotoLibrary.isSupported(url) {
             photos = [PhotoItem(displayURL: url)]
@@ -253,7 +253,7 @@ final class ViewerModel {
     /// Re-groups the folder after the "merge pairs" setting changed, staying on the same shot.
     func regroup() {
         guard let folder, let anchor = current?.displayURL else { return }
-        photos = PhotoLibrary.photos(from: PhotoLibrary.imageFiles(in: folder), mergePairs: settings.mergePairs)
+        photos = PhotoLibrary.photos(from: PhotoLibrary.imageFiles(in: folder), mergePairs: settings.mergePairs, showRAW: settings.pairDisplay == .raw)
         guard !photos.isEmpty else { clearCurrent(); return }
         let base = anchor.deletingPathExtension().lastPathComponent
         let target = PhotoLibrary.index(of: anchor, in: photos)
@@ -319,7 +319,7 @@ final class ViewerModel {
         imagePixelSize = .zero
 
         // Whatever is already in memory goes on screen within this run-loop turn.
-        if let cached = imageCache.image(for: Self.key(url, .display)) {
+        if let cached = imageCache.image(for: Self.key(url, .display, hdr: settings.showHDR)) {
             image = cached
             imageQuality = .display
             t.firstPaint = 0
@@ -380,19 +380,19 @@ final class ViewerModel {
         }
         interactiveQueue.addOperation {
             guard token.isCurrent(gen) else { return }
-            var display = cache.image(for: Self.key(url, .display))
+            var display = cache.image(for: Self.key(url, .display, hdr: hdr))
             if needsDisplay || display == nil {
                 if PhotoLibrary.isRAW(url) {
                     // A RAW is developed in full either way (a reduced decode is a soft draft),
                     // so keep the full picture: zooming in then needs no second development.
-                    if let full = cache.image(for: Self.key(url, .full)) ?? ImageLoader.image(of: url, maxPixel: nil, hdr: hdr) {
-                        cache.store(full, for: Self.key(url, .full))
+                    if let full = cache.image(for: Self.key(url, .full, hdr: hdr)) ?? ImageLoader.image(of: url, maxPixel: nil, hdr: hdr) {
+                        cache.store(full, for: Self.key(url, .full, hdr: hdr))
                         display = ImageLoader.resampled(full, maxPixel: maxPixel)
                     }
                 } else {
                     display = ImageLoader.image(of: url, maxPixel: maxPixel, hdr: hdr)
                 }
-                if let display { cache.store(display, for: Self.key(url, .display)) }
+                if let display { cache.store(display, for: Self.key(url, .display, hdr: hdr)) }
             }
             guard let display else {
                 // Never leave the previous photo on screen under this photo's name.
@@ -452,11 +452,12 @@ final class ViewerModel {
         // When this photo is already on screen in full, its nearest neighbours are about to be
         // decoded in full as well; a preview for them would be the same work done twice.
         let fullPrefetchCovers = imageQuality >= .display
+        let hdr = settings.showHDR
         for j in policy.previewOrder(around: i, direction: direction, count: photos.count) {
             if fullPrefetchCovers, abs(j - i) <= 2 { continue }
             let url = photos[j].displayURL
             guard !queuedPreviews.contains(url), previews.image(for: url.path) == nil,
-                  display.image(for: Self.key(url, .display)) == nil else { continue }
+                  display.image(for: Self.key(url, .display, hdr: hdr)) == nil else { continue }
             queuedPreviews.insert(url)
             previewQueue.addOperation {
                 defer { Task { @MainActor in self.queuedPreviews.remove(url) } }
@@ -466,7 +467,7 @@ final class ViewerModel {
                     focus.noteMemorySkip()
                     return
                 }
-                guard previews.image(for: url.path) == nil, display.image(for: Self.key(url, .display)) == nil,
+                guard previews.image(for: url.path) == nil, display.image(for: Self.key(url, .display, hdr: hdr)) == nil,
                       let preview = ImageLoader.lookAheadPreview(of: url) else { return }
                 previews.store(preview, for: url.path)
             }
@@ -498,20 +499,25 @@ final class ViewerModel {
                     let m = registry.read(photo)
                     Task { @MainActor in if self.metadataEpoch == epoch { self.metadataCache[url] = m } }
                 }
-                guard !op.isCancelled, token.isCurrent(gen), cache.image(for: Self.key(url, .display)) == nil else { return }
+                guard !op.isCancelled, token.isCurrent(gen), cache.image(for: Self.key(url, .display, hdr: hdr)) == nil else { return }
                 guard !focus.isPaused, policy.allowsPrefetch(availableBytes: focus.availableBytes(), footprintBytes: SystemMemory.processFootprintBytes()) else {
                     focus.noteMemorySkip()
                     return
                 }
                 if let display = ImageLoader.image(of: url, maxPixel: maxPixel, hdr: hdr) {
-                    cache.store(display, for: Self.key(url, .display))
+                    cache.store(display, for: Self.key(url, .display, hdr: hdr))
                 }
             }
             prefetchQueue.addOperation(op)
         }
     }
 
-    nonisolated static func key(_ url: URL, _ quality: ImageQuality) -> String { "\(url.path)#\(quality.rawValue)" }
+    /// HDR and standard-range decodes of a file are different pictures, so they are cached apart.
+    /// A decode that finishes after the HDR switch changed then lands under its own key and can
+    /// never be shown in the wrong mode.
+    nonisolated static func key(_ url: URL, _ quality: ImageQuality, hdr: Bool) -> String {
+        "\(url.path)#\(quality.rawValue)\(hdr ? "#hdr" : "")"
+    }
 
     // MARK: On-demand work
 
@@ -537,9 +543,9 @@ final class ViewerModel {
         let gen = generation, cache = imageCache, token = token, hdr = settings.showHDR
         interactiveQueue.addOperation {
             guard token.isCurrent(gen) else { return }
-            let full = cache.image(for: Self.key(url, .full)) ?? ImageLoader.image(of: url, maxPixel: nil, hdr: hdr)
+            let full = cache.image(for: Self.key(url, .full, hdr: hdr)) ?? ImageLoader.image(of: url, maxPixel: nil, hdr: hdr)
             guard let full else { return }
-            cache.store(full, for: Self.key(url, .full))
+            cache.store(full, for: Self.key(url, .full, hdr: hdr))
             Task { @MainActor in
                 guard self.generation == gen, self.imageQuality < .full else { return }
                 self.image = full
@@ -558,13 +564,12 @@ final class ViewerModel {
             guard token.isCurrent(gen) else { return }
             // Sharpness is measured on the standard-range pixels: an HDR picture drawn into a
             // grey bitmap would lose its bright detail to clipping.
-            let cached = cache.image(for: Self.key(url, .full)).flatMap { ImageLoader.isHDR($0) ? nil : $0 }
-            let full = cached ?? ImageLoader.image(of: url, maxPixel: nil)
+            let full = cache.image(for: Self.key(url, .full, hdr: false)) ?? ImageLoader.image(of: url, maxPixel: nil)
             guard let full, let gray = Gray8Buffer(image: full) else {
                 Task { @MainActor in if self.generation == gen { self.isAnalysingSharpness = false } }
                 return
             }
-            if cache.image(for: Self.key(url, .full)) == nil { cache.store(full, for: Self.key(url, .full)) }
+            cache.store(full, for: Self.key(url, .full, hdr: false))
             let map = SharpnessAnalyzer.analyze(gray)
             let overlay = map.overlayImage(), soft = map.softOverlayImage()
             Task { @MainActor in

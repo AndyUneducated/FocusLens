@@ -171,6 +171,13 @@ of the reference detail at fit, at a wheel-zoomed size and at 100%, with tone wi
 Zooming past 100% stops there once, so a gesture cannot land at 97% or 103% by accident, and the
 zoom level is shown for a moment after every zoom gesture.
 
+A merged RAW + rendered pair shows the RAW by default, because it holds the most detail (on the
+60 MP sample, about 12% more fine detail at 100% than the camera's HEIF) and its highlight range
+can be shown in HDR. Settings can switch a pair to the camera's own file for the colours as shot.
+The info panel and the exposure analysis are the same either way. HDR and standard-range decodes
+are cached under separate keys, so a decode that finishes after the HDR switch changed cannot be
+shown in the wrong mode.
+
 Known gaps: a developed ProRAW comes back from the system in 8 bits per channel (its HDR
 rendition is widened to 16 bits for resampling, but the source precision is 8), and the embedded
 preview shown for the first moments is always standard range.

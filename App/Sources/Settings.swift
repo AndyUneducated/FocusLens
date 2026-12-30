@@ -12,6 +12,15 @@ enum PanelMode: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
+/// Which file of a merged RAW + rendered pair is put on screen.
+enum PairDisplay: String, CaseIterable, Identifiable {
+    /// The RAW file, developed: the most detail and highlight range.
+    case raw
+    /// The camera's own HEIF or JPEG: the colours as shot.
+    case rendered
+    var id: String { rawValue }
+}
+
 /// How the map in the Location section is drawn.
 enum MapLook: String, CaseIterable, Identifiable {
     case satellite, hybrid, standard
@@ -53,6 +62,7 @@ final class Settings {
     /// Show HDR photos with their highlights above SDR white, on displays that can.
     var showHDR: Bool { didSet { defaults.set(showHDR, forKey: "showHDR") } }
     var scrollMode: ScrollMode { didSet { defaults.set(scrollMode.rawValue, forKey: "scrollMode") } }
+    var pairDisplay: PairDisplay { didSet { defaults.set(pairDisplay.rawValue, forKey: "pairDisplay") } }
     var mapLook: MapLook { didSet { defaults.set(mapLook.rawValue, forKey: "mapLook") } }
     var language: AppLanguage { didSet { defaults.set(language.rawValue, forKey: "language") } }
     var copyDestinationPath: String { didSet { defaults.set(copyDestinationPath, forKey: "copyDestination") } }
@@ -75,6 +85,7 @@ final class Settings {
         mergePairs = defaults.object(forKey: "mergePairs") as? Bool ?? true
         showHDR = defaults.object(forKey: "showHDR") as? Bool ?? true
         scrollMode = ScrollMode(rawValue: defaults.string(forKey: "scrollMode") ?? "") ?? .zoom
+        pairDisplay = PairDisplay(rawValue: defaults.string(forKey: "pairDisplay") ?? "") ?? .raw
         mapLook = MapLook(rawValue: defaults.string(forKey: "mapLook") ?? "") ?? .satellite
         language = AppLanguage(rawValue: defaults.string(forKey: "language") ?? "") ?? .system
         copyDestinationPath = defaults.string(forKey: "copyDestination")

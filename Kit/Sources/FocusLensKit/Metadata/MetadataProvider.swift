@@ -83,11 +83,19 @@ public struct MetadataRegistry: Sendable {
     /// The display file (HIF/HEIC/JPEG) supplies what it knows best (time zone, rendered colour
     /// facts); the RAW file fills the gaps and marks the photo as RAW-backed.
     public func read(_ photo: PhotoItem) -> PhotoMetadata {
-        var merged = read(photo.displayURL)
-        if let rawURL = photo.rawCompanionURL {
+        // The facts are the same whichever file of a pair is on screen: the rendered file leads
+        // and the RAW fills the gaps.
+        var merged = read(photo.renderedCompanionURL ?? photo.displayURL)
+        if let rawURL = photo.rawCompanionURL ?? (photo.renderedCompanionURL != nil ? photo.displayURL : nil) {
             let raw = read(rawURL)
             merged.merge(fallback: raw)
             merged.image.isRAW = true
+            // Except what describes the picture being looked at.
+            if photo.renderedCompanionURL != nil {
+                merged.image.bitDepth = raw.image.bitDepth ?? merged.image.bitDepth
+                merged.image.colorProfile = raw.image.colorProfile ?? merged.image.colorProfile
+                merged.image.hasHDRGainMap = raw.image.hasHDRGainMap
+            }
         }
         merged.files = photo.allURLs.map { url in
             let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize).flatMap { Int64($0) } ?? 0

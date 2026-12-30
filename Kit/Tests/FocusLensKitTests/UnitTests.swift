@@ -473,4 +473,23 @@ final class AnalysisTests: XCTestCase {
         values = [0.1, 0.1, SharpnessMap.unknown, SharpnessMap.unknown]
         XCTAssertNil(SharpnessMap(columns: 2, rows: 2, values: values).softFraction, "too little texture to say")
     }
+
+    // MARK: Which file of a pair is shown
+
+    func testAPairCanShowItsRAWOrItsRenderedFile() {
+        let files = ["A.ARW", "A.HIF", "B.HEIC", "C.DNG"].map { URL(fileURLWithPath: "/photos/\($0)") }
+        let rendered = PhotoLibrary.photos(from: files, mergePairs: true, showRAW: false)
+        let raw = PhotoLibrary.photos(from: files, mergePairs: true, showRAW: true)
+        XCTAssertEqual(rendered.map(\.displayURL.lastPathComponent), ["A.HIF", "B.HEIC", "C.DNG"])
+        XCTAssertEqual(raw.map(\.displayURL.lastPathComponent), ["A.ARW", "B.HEIC", "C.DNG"])
+        // Either way it is one photo made of the same two files, RAW first, analysed from the RAW.
+        for items in [rendered, raw] {
+            XCTAssertTrue(items[0].isPair)
+            XCTAssertEqual(items[0].allURLs.map(\.lastPathComponent), ["A.ARW", "A.HIF"])
+            XCTAssertEqual(items[0].rawURL?.lastPathComponent, "A.ARW")
+            XCTAssertFalse(items[1].isPair)
+            XCTAssertEqual(PhotoLibrary.index(of: files[0], in: items), 0)
+            XCTAssertEqual(PhotoLibrary.index(of: files[1], in: items), 0)
+        }
+    }
 }

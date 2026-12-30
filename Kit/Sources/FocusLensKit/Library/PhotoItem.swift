@@ -3,14 +3,21 @@ import UniformTypeIdentifiers
 
 /// One photo as the user thinks of it: a single file, or a RAW + rendered pair shot together.
 public struct PhotoItem: Identifiable, Hashable, Sendable {
-    /// The file shown on screen (the rendered file of a pair, otherwise the only file).
+    /// The file shown on screen: the only file, or whichever file of a pair was chosen.
     public let displayURL: URL
-    /// The RAW file that belongs to the same shot, when pairs are merged.
+    /// The RAW file of the same shot, when pairs are merged and the rendered file is shown.
     public let rawCompanionURL: URL?
+    /// The rendered file (HEIF, JPEG) of the same shot, when pairs are merged and the RAW is shown.
+    public let renderedCompanionURL: URL?
 
     public var id: URL { displayURL }
-    public var allURLs: [URL] { rawCompanionURL.map { [$0, displayURL] } ?? [displayURL] }
-    public var isPair: Bool { rawCompanionURL != nil }
+    /// Every file of the shot, RAW first.
+    public var allURLs: [URL] {
+        if let rawCompanionURL { return [rawCompanionURL, displayURL] }
+        if let renderedCompanionURL { return [displayURL, renderedCompanionURL] }
+        return [displayURL]
+    }
+    public var isPair: Bool { rawCompanionURL != nil || renderedCompanionURL != nil }
     /// Name without extension, used as the window title.
     public var baseName: String { displayURL.deletingPathExtension().lastPathComponent }
 
@@ -20,9 +27,10 @@ public struct PhotoItem: Identifiable, Hashable, Sendable {
         return PhotoLibrary.isRAW(displayURL) ? displayURL : nil
     }
 
-    public init(displayURL: URL, rawCompanionURL: URL? = nil) {
+    public init(displayURL: URL, rawCompanionURL: URL? = nil, renderedCompanionURL: URL? = nil) {
         self.displayURL = displayURL
         self.rawCompanionURL = rawCompanionURL
+        self.renderedCompanionURL = renderedCompanionURL
     }
 }
 
@@ -54,9 +62,10 @@ public enum PhotoLibrary {
     /// Groups files into photos.
     ///
     /// With `mergePairs`, a RAW file and a rendered file that share a base name become one photo
-    /// (the rendered file is displayed, the RAW feeds the analysis). Without it every file is its
-    /// own photo.
-    public static func photos(from files: [URL], mergePairs: Bool) -> [PhotoItem] {
+    /// and the RAW always feeds the exposure analysis. `showRAW` picks which of the two is put on
+    /// screen: the RAW (more detail, more highlight range) or the rendered file (the camera's own
+    /// colours). Without `mergePairs` every file is its own photo.
+    public static func photos(from files: [URL], mergePairs: Bool, showRAW: Bool = false) -> [PhotoItem] {
         guard mergePairs else { return files.map { PhotoItem(displayURL: $0) } }
         var rawByBase: [String: URL] = [:]
         var renderedBases: Set<String> = []
@@ -78,7 +87,8 @@ public enum PhotoLibrary {
                 items.append(PhotoItem(displayURL: file))
             } else if let raw = rawByBase[base], !claimed.contains(base) {
                 claimed.insert(base)
-                items.append(PhotoItem(displayURL: file, rawCompanionURL: raw))
+                items.append(showRAW ? PhotoItem(displayURL: raw, renderedCompanionURL: file)
+                                     : PhotoItem(displayURL: file, rawCompanionURL: raw))
             } else {
                 items.append(PhotoItem(displayURL: file))
             }
@@ -87,8 +97,8 @@ public enum PhotoLibrary {
     }
 
     /// Convenience: the photos of the folder that contains `file`.
-    public static func photos(inFolderOf file: URL, mergePairs: Bool) -> [PhotoItem] {
-        photos(from: imageFiles(in: file.deletingLastPathComponent()), mergePairs: mergePairs)
+    public static func photos(inFolderOf file: URL, mergePairs: Bool, showRAW: Bool = false) -> [PhotoItem] {
+        photos(from: imageFiles(in: file.deletingLastPathComponent()), mergePairs: mergePairs, showRAW: showRAW)
     }
 
     /// Index of the photo that contains `file` (as display or RAW companion).

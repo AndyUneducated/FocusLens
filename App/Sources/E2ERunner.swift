@@ -80,6 +80,8 @@ enum E2ERunner {
                     case "showPanel": model.settings.showPanel = value as? Bool ?? true
                     case "showFilmstrip": model.settings.showFilmstrip = value as? Bool ?? true
                     case "mergePairs": model.settings.mergePairs = value as? Bool ?? true; model.regroup()
+                    case "pairDisplay": model.settings.pairDisplay = PairDisplay(rawValue: value as? String ?? "") ?? .raw; model.regroup()
+                    case "mapLook": model.settings.mapLook = MapLook(rawValue: value as? String ?? "") ?? .satellite
                     case "scrollMode": model.settings.scrollMode = ScrollMode(rawValue: value as? String ?? "") ?? .zoom
                     case "language": model.settings.language = AppLanguage(rawValue: value as? String ?? "") ?? .system
                     case "copyDestination": model.settings.copyDestinationPath = (value as? String ?? "") as String
@@ -300,6 +302,8 @@ enum E2ERunner {
             s["photoRectInWindow"] = [Double(r.minX), Double(h - r.maxY), Double(r.width), Double(r.height)]
         }
         s["mapLook"] = model.settings.mapLook.rawValue
+        s["pairDisplay"] = model.settings.pairDisplay.rawValue
+        s["shownFile"] = model.current?.displayURL.lastPathComponent ?? ""
         s["layerImageWidth"] = findCanvas(viewerWindow?.contentView)?.layerImageWidth ?? -1
         s["backingScale"] = Double(viewerWindow?.backingScaleFactor ?? 0)
         if let canvas = findCanvas(viewerWindow?.contentView) { s["canvasSize"] = [Double(canvas.bounds.width), Double(canvas.bounds.height)] }

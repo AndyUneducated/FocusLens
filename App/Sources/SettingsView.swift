@@ -21,6 +21,12 @@ struct SettingsView: View {
                 Toggle(lang.text(.setMergePairs), isOn: $settings.mergePairs)
                     .onChange(of: settings.mergePairs) { _, _ in model.regroup() }
                 Text(lang.text(.setMergePairsHelp)).font(.callout).foregroundStyle(.secondary)
+                Picker(lang.text(.setPairDisplay), selection: $settings.pairDisplay) {
+                    Text(lang.text(.setPairRAW)).tag(PairDisplay.raw)
+                    Text(lang.text(.setPairRendered)).tag(PairDisplay.rendered)
+                }
+                .disabled(!settings.mergePairs)
+                .onChange(of: settings.pairDisplay) { _, _ in model.regroup() }
                 LabeledContent(lang.text(.setCopyDestination)) {
                     HStack {
                         Text(settings.copyDestination.path(percentEncoded: false))

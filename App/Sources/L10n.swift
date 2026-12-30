@@ -25,6 +25,7 @@ enum L: CaseIterable {
     case meterAverage, meterCenter, meterSpot, meterMultiSpot, meterPattern, meterPartial, meterOther
     case clippedHighlights, clippedShadows, sensorClipped, lostInNoise, analysing, unavailable
     case legendUnrecoverable, legendRecoverable, legendRendered, legendSharp
+    case setPairDisplay, setPairRAW, setPairRendered
     case setMap, setMapSatellite, setMapHybrid, setMapStandard
     case showHDR, hdrShown, hdrNotShown, hdrDisplay
     case softAreas, legendSoft, softShare, focusCheck, focusSharp, focusSlightlySoft, focusSoft
@@ -185,7 +186,10 @@ enum L: CaseIterable {
         case .setShowPanel: return "Show info panel"
         case .setPanelMode: return "Position"
         case .setMergePairs: return "Treat RAW + HEIF/JPEG pairs as one photo"
-        case .setMergePairsHelp: return "When on, files such as DSC01502.ARW and DSC01502.HIF appear as a single photo. The rendered file is shown and the RAW file feeds the exposure analysis."
+        case .setMergePairsHelp: return "When on, files such as DSC01502.ARW and DSC01502.HIF appear as a single photo. The RAW file always feeds the exposure analysis."
+        case .setPairDisplay: return "For a pair, show"
+        case .setPairRAW: return "The RAW file (most detail)"
+        case .setPairRendered: return "The camera's HEIF / JPEG (colours as shot)"
         case .setCopyDestination: return "Copy To destination"
         case .setChoose: return "Choose…"
         case .setScroll: return "Mouse wheel"
@@ -352,7 +356,10 @@ enum L: CaseIterable {
         case .setShowPanel: return "显示信息栏"
         case .setPanelMode: return "位置"
         case .setMergePairs: return "把 RAW + HEIF/JPEG 同名文件视为一张照片"
-        case .setMergePairsHelp: return "开启后，DSC01502.ARW 和 DSC01502.HIF 这样的文件只显示为一张照片：显示成品图，曝光分析使用 RAW 数据。"
+        case .setMergePairsHelp: return "开启后，DSC01502.ARW 和 DSC01502.HIF 这样的文件只显示为一张照片，曝光分析始终使用 RAW 数据。"
+        case .setPairDisplay: return "合并的照片显示"
+        case .setPairRAW: return "RAW 文件（细节最多）"
+        case .setPairRendered: return "相机直出的 HEIF / JPEG（拍摄时的颜色）"
         case .setCopyDestination: return "“复制到”的目标文件夹"
         case .setChoose: return "选择…"
         case .setScroll: return "鼠标滚轮"

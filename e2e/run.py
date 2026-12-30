@@ -134,7 +134,8 @@ def scenario_browse():
     check(s["pastEnd"]["index"] == 2, "next at the end stays on the last photo")
     check(s["backToFirst"]["index"] == 0, "first() returns to the start")
     check(s["split"]["count"] == 4, "split mode lists both files of the pair")
-    check(s["split"]["files"] == ["DSC01502.HIF"], "split keeps showing the same file")
+    check(s["first"]["shownFile"] == "DSC01502.ARW" and s["first"]["pairDisplay"] == "raw", "a pair shows its RAW file by default")
+    check(s["split"]["files"] == ["DSC01502.ARW"], "split keeps showing the same file")
     check(s["splitPrevious"]["files"] == ["DSC01502.ARW"], "the RAW is its own photo when split")
     check(s["remerged"]["count"] == 3 and len(s["remerged"]["files"]) == 2, "re-merging restores the pair")
     check(s["openedRaw"]["index"] == 0 and len(s["openedRaw"]["files"]) == 2, "opening the RAW lands on its pair")
@@ -144,7 +145,8 @@ def scenario_browse():
     check(s["second"]["timings"].get("firstPaintMs", 999) < 5, "prefetched photo paints immediately")
     cold = s["first"]["timings"]
     check(cold.get("firstPaintMs", 9999) < 600, f"cold first paint under 0.6 s, got {cold.get('firstPaintMs')}")
-    check(cold.get("displayMs", 9999) < 1500, f"cold full display under 1.5 s, got {cold.get('displayMs')}")
+    # The pair shows its 60 MP RAW, developed in full and in HDR: picture quality before speed.
+    check(cold.get("displayMs", 9999) < 2500, f"cold full display of a developed RAW under 2.5 s, got {cold.get('displayMs'):.0f} ms")
     print(f"    cold open: first paint {cold.get('firstPaintMs', 0):.0f} ms, display {cold.get('displayMs', 0):.0f} ms")
     check(folder_fingerprint() == before, "the photo folder is byte-for-byte untouched (no cache, no sidecars)")
 
@@ -174,7 +176,7 @@ def scenario_info():
     check((m["shutter"], m["aperture"], m["iso"], m["focalLength"]) == ("1/25", "f/5", 400, 24), "Sony exposure")
     check(m["program"] == "M", "Sony mode dial")
     check(m["camera"] == "Sony ILCE-7RM5" and "24-70" in m["lens"], "Sony camera and lens")
-    check(m["bitDepth"] == 10 and m["isRAW"] is True, "pair reports 10-bit rendering backed by RAW")
+    check(m["bitDepth"] == 16 and m["isRAW"] is True, "pair reports the 16-bit RAW that is on screen")
     check("sony-makernote" in m["sources"], "Sony provider contributed")
     check("exif-subject-area" in s["heic"]["metadata"]["sources"], "subject-area provider contributed for the iPhone")
     check(s["floating"]["settings"]["panelMode"] == "floating", "panel can float")
@@ -249,6 +251,8 @@ def scenario_analysis():
         {"open": sample("DSC01502.HIF")}, {"wait": True},
         {"set": {"showSharpness": True}}, {"wait": True}, {"sleep": 0.3}, {"state": "sharp"}, {"snapshot": "sony-sharpness"},
         {"set": {"showSharpness": False, "showSoft": True}}, {"wait": True}, {"sleep": 0.3}, {"state": "soft"}, {"snapshot": "sony-soft"},
+        {"setting": {"pairDisplay": "rendered"}}, {"wait": True}, {"sleep": 0.3}, {"state": "pairRendered"},
+        {"setting": {"pairDisplay": "raw"}}, {"wait": True}, {"sleep": 0.3}, {"state": "pairRaw"},
         {"set": {"showSoft": False, "showHighlights": True, "showShadows": True}}, {"wait": True}, {"sleep": 0.3},
         {"state": "clip"}, {"snapshot": "sony-clipping"},
         {"set": {"showHighlights": False, "showShadows": False, "showSharpness": True}},
@@ -284,7 +288,12 @@ def scenario_analysis():
     check(abs(a["highlights"] - b["highlights"]) < 0.002 and abs(a["shadows"] - b["shadows"]) < 0.002,
           f"histogram and clipping are the same with HDR on or off ({a['highlights']*100:.2f} % / {b['highlights']*100:.2f} %)")
     check(abs(s["heic"]["sharpness"]["peak"] - hd["sharpness"]["peak"]) < 0.02 if "sharpness" in hd else True, "sharpness does not depend on HDR")
-    check(not s["sharp"]["hdr"]["shown"] and not s["sharp"]["hdr"]["layerHigh"], "a photo without HDR data stays in standard range")
+    pr, pw = s["pairRendered"], s["pairRaw"]
+    check(pr["shownFile"] == "DSC01502.HIF" and pr["files"] == ["DSC01502.ARW", "DSC01502.HIF"] and pr["index"] == 0,
+          "the setting switches a pair to the camera's HEIF, still one photo")
+    check(pr["metadata"]["bitDepth"] == 10, "and the info describes the 10-bit HEIF now on screen")
+    check(not pr["hdr"]["shown"] and not pr["hdr"]["layerHigh"], "a photo without HDR data stays in standard range")
+    check(pw["shownFile"] == "DSC01502.ARW" and pw["hdr"]["shown"], f"switching back shows the RAW, in HDR (headroom {pw['hdr']['headroom']:.1f}x)")
     check(s["proraw"]["hdr"]["shown"], f"ProRAW is shown in HDR too (headroom {s['proraw']['hdr']['headroom']:.1f}x)")
 
 
