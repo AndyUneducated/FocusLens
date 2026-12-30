@@ -28,6 +28,11 @@ struct SettingsView: View {
                         Button(lang.text(.setChoose)) { model.chooseCopyDestination() }
                     }
                 }
+                Picker(lang.text(.setMap), selection: $settings.mapLook) {
+                    Text(lang.text(.setMapSatellite)).tag(MapLook.satellite)
+                    Text(lang.text(.setMapHybrid)).tag(MapLook.hybrid)
+                    Text(lang.text(.setMapStandard)).tag(MapLook.standard)
+                }
                 Picker(lang.text(.setScroll), selection: $settings.scrollMode) {
                     Text(lang.text(.setScrollZoom)).tag(ScrollMode.zoom)
                     Text(lang.text(.setScrollNavigate)).tag(ScrollMode.navigate)

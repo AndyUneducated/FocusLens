@@ -72,6 +72,10 @@ def run(name, steps, timeout=180):
             step["snapshot"] = os.path.join(OUT, f"{name}-{step['snapshot']}.png")
         if "snapshotSettings" in step:
             step["snapshotSettings"] = os.path.join(OUT, f"{name}-{step['snapshotSettings']}.png")
+        if "fidelity" in step:
+            label = "fidelity-" + step["fidelity"]
+            step["fidelity"] = os.path.join(OUT, f"{name}-{label}.json")
+            states[label] = step["fidelity"]
         if "state" in step:
             label = step["state"]
             step["state"] = os.path.join(OUT, f"{name}-{label}.json")
@@ -411,6 +415,23 @@ def scenario_demo():
     check(os.path.getsize(os.path.join(OUT, "demo-settings.png")) > 20000, "the Settings window opens and renders")
 
 
+def scenario_fidelity():
+    """Fidelity: the pixels on screen against a reference rendering of the file, at three zoom levels."""
+    for name in ("DSC01502.HIF", "DSC01502.ARW", "IMG_4536.HEIC"):
+        s = run("fidelity-" + name.split(".")[-1].lower(), [
+            WINDOW, {"setting": {"showPanel": False, "mergePairs": False}}, {"set": {"showFocus": False, "showHDR": False}},
+            {"open": sample(name)}, {"wait": True}, {"sleep": 0.8}, {"fidelity": "fit"},
+            {"scroll": 3}, {"scroll": 2}, {"wait": True}, {"sleep": 1.2}, {"fidelity": "between"},
+            {"key": "z"}, {"wait": True}, {"sleep": 1.2}, {"fidelity": "actual"},
+        ], timeout=240)
+        if not s:
+            continue
+        for label, what in (("fit", "fit to window"), ("between", "zoomed by wheel"), ("actual", "100%")):
+            f = s["fidelity-" + label]
+            check(f["detailRatio"] >= 0.93 and f["toneDifference"] < 1.5,
+                  f"{name} {what} ({f['zoomPercent']}%): {f['detailRatio']*100:.0f}% of the reference detail on screen, tones off by {f['toneDifference']:.2f}/255")
+
+
 def scenario_scroll():
     """Mouse wheel: zooms by default; the setting switches it to browsing photos or to nothing."""
     s = run("scroll", [
@@ -428,6 +449,7 @@ def scenario_scroll():
         return
     fit = s["start"]["zoomPercent"]
     check(s["start"]["settings"]["scrollMode"] == "zoom", "the wheel zooms by default")
+    check(s["start"]["mapLook"] == "satellite", "the map shows satellite imagery by default")
     check(s["zoomedIn"]["zoomPercent"] > fit * 1.5, f"wheel up zooms in ({fit}% to {s['zoomedIn']['zoomPercent']}%)")
     check(s["zoomedIn"]["index"] == 0, "zooming does not change the photo")
     st, zi = s["start"], s["zoomedIn"]
@@ -542,6 +564,7 @@ SCENARIOS = {
     "speed": scenario_speed,
     "keyboard": scenario_keyboard,
     "info": scenario_info,
+    "fidelity": scenario_fidelity,
     "focus": scenario_focus_copy,
     "analysis": scenario_analysis,
 }

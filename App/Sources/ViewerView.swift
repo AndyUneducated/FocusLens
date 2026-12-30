@@ -6,6 +6,8 @@ import UniformTypeIdentifiers
 struct ViewerView: View {
     @Environment(ViewerModel.self) private var model
     @State private var dropTargeted = false
+    @State private var zoomPercent: Int?
+    @State private var zoomHideTask: Task<Void, Never>?
 
     private var settings: Settings { model.settings }
     private var lang: AppLanguage { settings.language }
@@ -32,6 +34,7 @@ struct ViewerView: View {
                     }
                     navigationArrows
                     OverlayLegend()
+                    zoomBadge
                     toastView
                 }
                 if settings.showPanel, settings.panelMode == .docked, model.current != nil {
@@ -78,6 +81,7 @@ struct ViewerView: View {
                 scrollMode: settings.scrollMode,
                 onActualSizeChange: { actual in if model.isActualSize != actual { model.isActualSize = actual } },
                 onNeedsFullResolution: { model.requestFullResolution() },
+                onZoomChange: { percent in showZoom(percent) },
                 onNavigate: { step in if step > 0 { model.next() } else { model.previous() } }
             )
             .accessibilityIdentifier("canvas")
@@ -112,6 +116,33 @@ struct ViewerView: View {
         .frame(maxHeight: .infinity)
         .opacity(model.photos.count > 1 ? 1 : 0)
         .allowsHitTesting(model.photos.count > 1)
+    }
+
+    /// Shows the zoom level for a moment after a gesture changes it.
+    private func showZoom(_ percent: Int) {
+        zoomHideTask?.cancel()
+        withAnimation(.easeOut(duration: 0.12)) { zoomPercent = percent }
+        zoomHideTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(1100))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeIn(duration: 0.35)) { zoomPercent = nil }
+        }
+    }
+
+    @ViewBuilder
+    private var zoomBadge: some View {
+        if let zoomPercent {
+            Text("\(zoomPercent)%")
+                .font(.system(size: 15, weight: .semibold).monospacedDigit())
+                .padding(.horizontal, 14).padding(.vertical, 8)
+                .background(.regularMaterial, in: Capsule())
+                .overlay(Capsule().strokeBorder(.white.opacity(0.12)))
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .padding(.top, 16)
+                .allowsHitTesting(false)
+                .transition(.opacity)
+                .accessibilityIdentifier("zoomBadge")
+        }
     }
 
     @ViewBuilder

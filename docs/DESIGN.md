@@ -162,6 +162,15 @@ Picture quality ranks above speed. Four rules follow from measurements on the sa
   sharpness map are computed from the standard-range decode, exactly as with HDR off, so they do
   not change with the switch. Turning HDR off decodes the photo again in standard range.
 
+These rules are guarded by the `fidelity` end-to-end scenario. It captures the window, renders
+the same file as a reference (every pixel decoded, reduced with high-quality resampling to the
+photo's exact place and size) and compares the two: fine detail as Laplacian RMS, tone as the
+mean difference of 16 × 16 block averages. Measured on the sample files, the screen holds 95–104%
+of the reference detail at fit, at a wheel-zoomed size and at 100%, with tone within 1.1 / 255.
+
+Zooming past 100% stops there once, so a gesture cannot land at 97% or 103% by accident, and the
+zoom level is shown for a moment after every zoom gesture.
+
 Known gaps: a developed ProRAW comes back from the system in 8 bits per channel (its HDR
 rendition is widened to 16 bits for resampling, but the source precision is 8), and the embedded
 preview shown for the first moments is always standard range.

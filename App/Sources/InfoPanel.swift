@@ -158,7 +158,7 @@ struct InfoPanel: View {
                     }
                 }
             case .location:
-                if let gps = m.gps { LocationSection(gps: gps, lang: lang) }
+                if let gps = m.gps { LocationSection(gps: gps, lang: lang, look: model.settings.mapLook) }
             }
         } else if s == .time {
             Text("—").font(.system(size: 20, weight: .semibold)).foregroundStyle(.tertiary)
@@ -568,7 +568,16 @@ enum MapUsage {
 private struct LocationSection: View {
     let gps: GPSInfo
     let lang: AppLanguage
+    let look: MapLook
     @State private var onScreen = false
+
+    private var style: MapStyle {
+        switch look {
+        case .satellite: return .imagery(elevation: .flat)
+        case .hybrid: return .hybrid(elevation: .flat)
+        case .standard: return .standard(elevation: .flat)
+        }
+    }
 
     var body: some View {
         let coordinate = CLLocationCoordinate2D(latitude: gps.latitude, longitude: gps.longitude)
@@ -582,7 +591,7 @@ private struct LocationSection: View {
                         Marker("", coordinate: coordinate)
                     }
                     .id("\(gps.latitude),\(gps.longitude)")
-                    .mapStyle(.standard(elevation: .flat))
+                    .mapStyle(style)
                     .onAppear { MapUsage.live += 1 }
                     .onDisappear { MapUsage.live -= 1 }
                 } else {

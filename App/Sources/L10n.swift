@@ -25,6 +25,7 @@ enum L: CaseIterable {
     case meterAverage, meterCenter, meterSpot, meterMultiSpot, meterPattern, meterPartial, meterOther
     case clippedHighlights, clippedShadows, sensorClipped, lostInNoise, analysing, unavailable
     case legendUnrecoverable, legendRecoverable, legendRendered, legendSharp
+    case setMap, setMapSatellite, setMapHybrid, setMapStandard
     case showHDR, hdrShown, hdrNotShown, hdrDisplay
     case softAreas, legendSoft, softShare, focusCheck, focusSharp, focusSlightlySoft, focusSoft
     case unknownTime, timeZoneUnknown, zoneFromGPS, zoneFromPair
@@ -139,6 +140,10 @@ enum L: CaseIterable {
         case .legendRecoverable: return "Recoverable from RAW"
         case .legendRendered: return "Clipped in this file"
         case .legendSharp: return "Sharp detail"
+        case .setMap: return "Map"
+        case .setMapSatellite: return "Satellite"
+        case .setMapHybrid: return "Satellite with labels"
+        case .setMapStandard: return "Standard"
         case .showHDR: return "Show HDR"
         case .hdrDisplay: return "HDR display"
         case .hdrShown: return "On, highlights above SDR white"
@@ -302,6 +307,10 @@ enum L: CaseIterable {
         case .legendRecoverable: return "可从 RAW 恢复"
         case .legendRendered: return "此文件中已溢出"
         case .legendSharp: return "清晰的细节"
+        case .setMap: return "地图"
+        case .setMapSatellite: return "卫星图"
+        case .setMapHybrid: return "卫星图加标注"
+        case .setMapStandard: return "标准地图"
         case .showHDR: return "显示 HDR"
         case .hdrDisplay: return "HDR 显示"
         case .hdrShown: return "开启，高光超出 SDR 白点"

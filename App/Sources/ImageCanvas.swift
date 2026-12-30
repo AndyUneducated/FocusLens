@@ -27,6 +27,8 @@ struct ImageCanvas: NSViewRepresentable {
     var onActualSizeChange: (Bool) -> Void
     /// Called when the zoom shows more detail than the picture in `content` holds.
     var onNeedsFullResolution: () -> Void = {}
+    /// Called with the zoom in percent whenever a gesture changes it.
+    var onZoomChange: (Int) -> Void = { _ in }
     /// Called with -1 or +1 when the wheel asks for the previous or next photo.
     var onNavigate: (Int) -> Void = { _ in }
 
@@ -34,6 +36,7 @@ struct ImageCanvas: NSViewRepresentable {
         let view = CanvasView()
         view.onActualSizeChange = onActualSizeChange
         view.onNeedsFullResolution = onNeedsFullResolution
+        view.onZoomChange = onZoomChange
         view.onNavigate = onNavigate
         view.scrollMode = scrollMode
         return view
@@ -44,6 +47,7 @@ struct ImageCanvas: NSViewRepresentable {
         view.scrollMode = scrollMode
         view.onActualSizeChange = onActualSizeChange
         view.onNeedsFullResolution = onNeedsFullResolution
+        view.onZoomChange = onZoomChange
         view.apply(content)
     }
 }
@@ -51,6 +55,7 @@ struct ImageCanvas: NSViewRepresentable {
 final class CanvasView: NSView {
     var onActualSizeChange: ((Bool) -> Void)?
     var onNeedsFullResolution: (() -> Void)?
+    var onZoomChange: ((Int) -> Void)?
     var onNavigate: ((Int) -> Void)?
     var scrollMode: ScrollMode = .zoom
     /// The picture resampled to the exact device pixels it covers on screen, and what it was made from.
@@ -218,7 +223,10 @@ final class CanvasView: NSView {
         let rendition = content.image.map { CGFloat($0.width) } ?? 1
         let magnifying = rect.width * backingScale > rendition * 1.01
         imageLayer.magnificationFilter = magnifying && effectiveScale > actualScale * 1.5 ? .nearest : .linear
-        imageLayer.minificationFilter = .trilinear
+        // Reduced by less than half (zoomed between fit and 100 %), plain bilinear sampling keeps
+        // more detail than trilinear, which mixes in a half-size copy. Further out, trilinear
+        // avoids shimmer until the exact-size copy below replaces the picture.
+        imageLayer.minificationFilter = rendition < rect.width * backingScale * 2 ? .linear : .trilinear
         layoutFocus(in: rect)
         CATransaction.commit()
         updateRendition(for: rect)
@@ -280,6 +288,8 @@ final class CanvasView: NSView {
 
     /// Whether the layer is asking the display for HDR brightness, for tests.
     private(set) var layerWantsHDR = false
+    /// Where the photo sits in the view, for tests.
+    var photoRect: CGRect { contentRect }
 
     private func setLayerHDR(_ on: Bool) {
         layerWantsHDR = on
@@ -338,7 +348,11 @@ final class CanvasView: NSView {
         guard before.width > 0 else { return }
         let photoPoint = CGPoint(x: (anchor.x - before.minX) / before.width, y: (anchor.y - before.minY) / before.height)
         let minScale = fitScale, maxScale = max(actualScale * 8, fitScale)
-        if let s = newScale {
+        if var s = newScale {
+            // Passing 100 % stops there once: it is the one size where every photo pixel is a
+            // screen pixel, and landing at 97 % or 103 % by accident costs sharpness.
+            let old = effectiveScale, actual = actualScale
+            if abs(old - actual) > 0.0001, (old < actual) == (s >= actual) { s = actual }
             let clamped = min(max(s, minScale), maxScale)
             scale = clamped <= minScale * 1.001 ? nil : clamped
         } else {
@@ -349,6 +363,7 @@ final class CanvasView: NSView {
         // Solve for the centre that puts `photoPoint` back under the anchor.
         center = CGPoint(x: photoPoint.x + (bounds.midX - anchor.x) / w, y: photoPoint.y + (bounds.midY - anchor.y) / h)
         relayout(animated: animated)
+        onZoomChange?(zoomPercent)
         let nowActual = isAtActualSize
         if nowActual != content.actualSize {
             content.actualSize = nowActual

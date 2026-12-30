@@ -62,6 +62,8 @@ quickly, which ones are sharp, focused where you meant, and exposed within what 
   displays that can, with one key to compare against standard range
 - The file's colour space and bit depth are carried through to the screen, RAW is developed in
   full, and the photo is resampled to the exact pixels it covers
+- A test measures the pixels the window really shows against a reference rendering of the file,
+  at fit, at 100% and in between
 
 **Analysis overlays**
 - **Focus Point**: the exact frame on Sony cameras (decoded from the maker note), an approximate

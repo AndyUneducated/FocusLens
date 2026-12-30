@@ -142,6 +142,9 @@ enum E2ERunner {
             } else if let path = step["snapshot"] as? String {
                 try await Task.sleep(for: .milliseconds(250))
                 try snapshot(to: path)
+            } else if let path = step["fidelity"] as? String {
+                try await Task.sleep(for: .milliseconds(250))
+                try measureFidelity(model, to: path)
             } else if let path = step["state"] as? String {
                 try writeState(model, to: path)
             } else if step["quit"] != nil {
@@ -205,6 +208,71 @@ enum E2ERunner {
         try png.write(to: url)
     }
 
+    /// Compares the pixels the window really shows with a reference rendering of the file
+    /// (every pixel decoded, reduced with high-quality resampling to the same place and size).
+    /// Writes how much fine detail made it to the screen and how far the tones are off.
+    private static func measureFidelity(_ model: ViewerModel, to path: String) throws {
+        guard let window = viewerWindow, let frameView = window.contentView?.superview ?? window.contentView,
+              let canvas = findCanvas(window.contentView), let url = model.current?.displayURL,
+              let photo = ImageLoader.image(of: url, maxPixel: nil) else { throw ScriptError(description: "nothing to measure") }
+        frameView.layoutSubtreeIfNeeded()
+        guard let rep = frameView.bitmapImageRepForCachingDisplay(in: frameView.bounds) else { throw ScriptError(description: "no bitmap") }
+        frameView.cacheDisplay(in: frameView.bounds, to: rep)
+        guard let shot = rep.cgImage else { throw ScriptError(description: "no snapshot") }
+        let k = Double(shot.width) / Double(frameView.bounds.width), top = Double(window.frame.height)
+        func pixels(_ r: CGRect) -> CGRect { // window points, bottom-left origin -> snapshot pixels, top-left origin
+            CGRect(x: Double(r.minX) * k, y: (top - Double(r.maxY)) * k, width: Double(r.width) * k, height: Double(r.height) * k)
+        }
+        let photoRect = pixels(canvas.convert(canvas.photoRect, to: nil))
+        // Stay clear of the navigation arrows and anything else drawn over the canvas edges.
+        let region = pixels(canvas.convert(canvas.bounds, to: nil)).insetBy(dx: 240, dy: 160).intersection(photoRect.insetBy(dx: 8, dy: 8)).integral
+        let w = Int(region.width), h = Int(region.height)
+        guard w > 64, h > 64 else { throw ScriptError(description: "region too small to measure") }
+        func luminance(_ image: CGImage, in rect: CGRect, quality: CGInterpolationQuality) -> [Float]? {
+            var buffer = [UInt8](repeating: 0, count: w * h * 4)
+            let ok = buffer.withUnsafeMutableBytes { raw -> Bool in
+                guard let ctx = CGContext(data: raw.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                          space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return false }
+                ctx.interpolationQuality = quality
+                ctx.draw(image, in: CGRect(x: rect.minX - region.minX, y: Double(h) - (rect.minY - region.minY) - rect.height, width: rect.width, height: rect.height))
+                return true
+            }
+            guard ok else { return nil }
+            return (0..<(w * h)).map { 0.299 * Float(buffer[$0 * 4]) + 0.587 * Float(buffer[$0 * 4 + 1]) + 0.114 * Float(buffer[$0 * 4 + 2]) }
+        }
+        func detail(_ g: [Float]) -> Double {
+            var sum = 0.0
+            for y in 1..<(h - 1) { for x in 1..<(w - 1) {
+                let i = y * w + x
+                let v = Double(4 * g[i] - g[i - 1] - g[i + 1] - g[i - w] - g[i + w])
+                sum += v * v
+            } }
+            return (sum / Double((w - 2) * (h - 2))).squareRoot()
+        }
+        let whole = CGRect(x: 0, y: 0, width: shot.width, height: shot.height)
+        guard let seen = luminance(shot, in: whole, quality: .none), let wanted = luminance(photo, in: photoRect, quality: .high) else {
+            throw ScriptError(description: "cannot render for comparison")
+        }
+        var difference = 0.0
+        for i in 0..<(w * h) { difference += Double(abs(seen[i] - wanted[i])) }
+        // Tone is compared on 16 x 16 block averages: two good resamplers disagree pixel by
+        // pixel on fine texture, but a brightness or colour shift moves whole blocks.
+        var tone = 0.0, blocks = 0
+        for by in stride(from: 0, to: h - 15, by: 16) { for bx in stride(from: 0, to: w - 15, by: 16) {
+            var a: Float = 0, b: Float = 0
+            for y in by..<(by + 16) { for x in bx..<(bx + 16) { a += seen[y * w + x]; b += wanted[y * w + x] } }
+            tone += Double(abs(a - b)) / 256
+            blocks += 1
+        } }
+        let result: [String: Any] = ["detailOnScreen": detail(seen), "detailReference": detail(wanted),
+                                     "detailRatio": detail(seen) / max(0.0001, detail(wanted)),
+                                     "meanDifference": difference / Double(w * h), "toneDifference": tone / Double(max(1, blocks)), "region": [w, h],
+                                     "zoomPercent": canvas.zoomPercent]
+        let out = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
+        try FileManager.default.createDirectory(at: out.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try JSONSerialization.data(withJSONObject: result, options: [.prettyPrinted, .sortedKeys]).write(to: out)
+    }
+
     private static func findCanvas(_ view: NSView?) -> CanvasView? {
         guard let view else { return nil }
         if let canvas = view as? CanvasView { return canvas }
@@ -226,6 +294,12 @@ enum E2ERunner {
         s["zoomPercent"] = findCanvas(viewerWindow?.contentView)?.zoomPercent ?? -1
         s["hdr"] = ["enabled": model.showHDR, "shown": model.isShowingHDR, "headroom": Double(model.image?.contentHeadroom ?? 0),
                     "layerHigh": findCanvas(viewerWindow?.contentView)?.layerWantsHDR ?? false]
+        if let canvas = findCanvas(viewerWindow?.contentView) {
+            let r = canvas.convert(canvas.photoRect, to: nil), h = viewerWindow?.frame.height ?? 0
+            // Window coordinates with a top-left origin, in points, as a snapshot is laid out.
+            s["photoRectInWindow"] = [Double(r.minX), Double(h - r.maxY), Double(r.width), Double(r.height)]
+        }
+        s["mapLook"] = model.settings.mapLook.rawValue
         s["layerImageWidth"] = findCanvas(viewerWindow?.contentView)?.layerImageWidth ?? -1
         s["backingScale"] = Double(viewerWindow?.backingScaleFactor ?? 0)
         if let canvas = findCanvas(viewerWindow?.contentView) { s["canvasSize"] = [Double(canvas.bounds.width), Double(canvas.bounds.height)] }

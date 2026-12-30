@@ -12,6 +12,12 @@ enum PanelMode: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
+/// How the map in the Location section is drawn.
+enum MapLook: String, CaseIterable, Identifiable {
+    case satellite, hybrid, standard
+    var id: String { rawValue }
+}
+
 /// What turning the mouse wheel (or a two-finger scroll) over the photo does.
 enum ScrollMode: String, CaseIterable, Identifiable {
     /// Nothing, except panning a photo that is already zoomed in.
@@ -47,6 +53,7 @@ final class Settings {
     /// Show HDR photos with their highlights above SDR white, on displays that can.
     var showHDR: Bool { didSet { defaults.set(showHDR, forKey: "showHDR") } }
     var scrollMode: ScrollMode { didSet { defaults.set(scrollMode.rawValue, forKey: "scrollMode") } }
+    var mapLook: MapLook { didSet { defaults.set(mapLook.rawValue, forKey: "mapLook") } }
     var language: AppLanguage { didSet { defaults.set(language.rawValue, forKey: "language") } }
     var copyDestinationPath: String { didSet { defaults.set(copyDestinationPath, forKey: "copyDestination") } }
     var sectionOrder: [PanelSection] { didSet { defaults.set(sectionOrder.map(\.rawValue), forKey: "sectionOrder") } }
@@ -68,6 +75,7 @@ final class Settings {
         mergePairs = defaults.object(forKey: "mergePairs") as? Bool ?? true
         showHDR = defaults.object(forKey: "showHDR") as? Bool ?? true
         scrollMode = ScrollMode(rawValue: defaults.string(forKey: "scrollMode") ?? "") ?? .zoom
+        mapLook = MapLook(rawValue: defaults.string(forKey: "mapLook") ?? "") ?? .satellite
         language = AppLanguage(rawValue: defaults.string(forKey: "language") ?? "") ?? .system
         copyDestinationPath = defaults.string(forKey: "copyDestination")
             ?? FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask).first?.path
