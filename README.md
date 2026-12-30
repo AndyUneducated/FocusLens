@@ -62,6 +62,8 @@ quickly, which ones are sharp, focused where you meant, and exposed within what 
   area for iPhones and other cameras that only record a subject area
 - **Sharp Areas**: where the picture holds pixel-level detail; textureless areas are reported as
   *unknown*, never as blurred
+- **Soft Areas**: the opposite view, what is out of focus or blurred, with a verdict on whether
+  the focus point itself is sharp
 - **Highlights / Shadows**: what is clipped in the file, and, when a RAW file is present, what is
   truly lost on the sensor
 
@@ -204,7 +206,7 @@ stateDiagram-v2
     [*] --> Preview: embedded preview
     [*] --> Display: already in memory
     Preview --> Display: screen-size decode
-    Display --> Full: 100% zoom or Sharp Areas
+    Display --> Full: any zoom past the screen-size picture, Sharp or Soft Areas
     Full --> [*]: next photo
     Display --> [*]: next photo
 ```
@@ -254,10 +256,14 @@ Measured on an Apple M5 Max with the Release build, each format in a fresh launc
 
 | File | First picture | Full quality | Information |
 | --- | ---: | ---: | ---: |
-| Sony ARW, 60 MP RAW | 131 ms | 738 ms | 122 ms |
-| Sony HIF, 60 MP 10-bit HEIF | 78 ms | 203 ms | 9 ms |
-| iPhone ProRAW DNG, 48 MP | 219 ms | 219 ms | 137 ms |
-| iPhone HEIC, 24 MP | 77 ms | 252 ms | 130 ms |
+| Sony ARW, 60 MP RAW | 124 ms | 1187 ms | 115 ms |
+| Sony HIF, 60 MP 10-bit HEIF | 81 ms | 212 ms | 8 ms |
+| iPhone ProRAW DNG, 48 MP | 310 ms | 351 ms | 136 ms |
+| iPhone HEIC, 24 MP | 60 ms | 156 ms | 61 ms |
+
+Picture quality comes before speed. A RAW file is developed in full and then reduced, because the
+system's reduced-size RAW decode is a visibly softer draft; that is why a RAW takes about a second
+to reach full quality while its embedded preview is already on screen.
 
 Moving to a neighbouring photo is served from the prefetch cache and paints in the same frame.
 `python3 e2e/run.py speed` reproduces these numbers.
@@ -269,7 +275,8 @@ Moving to a neighbouring photo is served from the prefetch cache and paints in t
 | `←` `→` `↑` `↓` | Previous / next photo | `Space` | Next photo |
 | `Home` `End` | First / last photo | `Z` | 100% / fit |
 | `F` | Focus Point | `S` | Sharp Areas |
-| `H` | Highlights | `B` | Shadows |
+| `O` | Soft Areas | `H` | Highlights |
+| `B` | Shadows | | |
 | `⌘I` | Info panel | `⌘T` | Filmstrip |
 | `⇧⌘C` | Copy To | `⇧⌘R` | Show in Finder |
 | `⌘O` | Open… | `⌘,` | Settings |

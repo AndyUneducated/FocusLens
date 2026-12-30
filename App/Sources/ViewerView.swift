@@ -77,6 +77,7 @@ struct ViewerView: View {
                 content: canvasContent,
                 scrollMode: settings.scrollMode,
                 onActualSizeChange: { actual in if model.isActualSize != actual { model.isActualSize = actual } },
+                onNeedsFullResolution: { model.requestFullResolution() },
                 onNavigate: { step in if step > 0 { model.next() } else { model.previous() } }
             )
             .accessibilityIdentifier("canvas")
@@ -90,6 +91,7 @@ struct ViewerView: View {
             c.focusExact = focus.precision == .exact
         }
         if model.showSharpness { c.sharpnessOverlay = model.sharpnessOverlay }
+        if model.showSoft { c.softOverlay = model.softOverlay }
         if model.showHighlights { c.highlightMask = model.clipping?.highlightMask }
         if model.showShadows { c.shadowMask = model.clipping?.shadowMask }
         c.actualSize = model.isActualSize
@@ -140,7 +142,9 @@ struct ViewerView: View {
         ToolbarItemGroup(placement: .principal) {
             OverlayToggle(isOn: $model.showFocus, title: lang.text(.focusPoint), symbol: "viewfinder", key: "F")
             OverlayToggle(isOn: $model.showSharpness, title: lang.text(.sharpness), symbol: "wand.and.rays", key: "S",
-                          busy: model.isAnalysingSharpness)
+                          busy: model.isAnalysingSharpness && model.showSharpness)
+            OverlayToggle(isOn: $model.showSoft, title: lang.text(.softAreas), symbol: "drop.halffull", key: "O",
+                          busy: model.isAnalysingSharpness && model.showSoft)
             OverlayToggle(isOn: $model.showHighlights, title: lang.text(.highlights), symbol: "sun.max", key: "H")
             OverlayToggle(isOn: $model.showShadows, title: lang.text(.shadows), symbol: "moon", key: "B")
             OverlayToggle(isOn: $model.isActualSize, title: lang.text(.actualSize), symbol: "plus.magnifyingglass", key: "Z")
@@ -283,6 +287,9 @@ private struct OverlayLegend: View {
         var rows: [(Color, String)] = []
         if model.showSharpness {
             rows.append((Color(red: 0.16, green: 1.0, blue: 0.47), lang.text(.legendSharp)))
+        }
+        if model.showSoft {
+            rows.append((Color(red: 1.0, green: 0.20, blue: 0.67), lang.text(.legendSoft)))
         }
         if model.showHighlights {
             if hasSensor {

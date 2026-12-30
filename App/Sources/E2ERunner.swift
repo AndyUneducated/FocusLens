@@ -65,6 +65,7 @@ enum E2ERunner {
                     switch key {
                     case "showFocus": model.showFocus = on
                     case "showSharpness": model.showSharpness = on
+                    case "showSoft": model.showSoft = on
                     case "showHighlights": model.showHighlights = on
                     case "showShadows": model.showShadows = on
                     case "isActualSize": model.isActualSize = on
@@ -157,7 +158,7 @@ enum E2ERunner {
             "right": (String(UnicodeScalar(NSRightArrowFunctionKey)!), 124, [.function, .numericPad]),
             "left": (String(UnicodeScalar(NSLeftArrowFunctionKey)!), 123, [.function, .numericPad]),
             "space": (" ", 49, []),
-            "f": ("f", 3, []), "s": ("s", 1, []), "h": ("h", 4, []), "d": ("d", 2, []), "b": ("b", 11, []), "z": ("z", 6, []),
+            "f": ("f", 3, []), "s": ("s", 1, []), "o": ("o", 31, []), "h": ("h", 4, []), "d": ("d", 2, []), "b": ("b", 11, []), "z": ("z", 6, []),
             "cmd-i": ("i", 34, [.command]), "cmd-t": ("t", 17, [.command]),
         ]
         guard let (characters, code, flags) = table[key], let window = viewerWindow,
@@ -222,7 +223,10 @@ enum E2ERunner {
         if let image = model.image { s["renditionSize"] = [image.width, image.height] }
         s["pixelSize"] = [Int(model.imagePixelSize.width), Int(model.imagePixelSize.height)]
         s["zoomPercent"] = findCanvas(viewerWindow?.contentView)?.zoomPercent ?? -1
-        s["overlays"] = ["focus": model.showFocus, "sharpness": model.showSharpness, "highlights": model.showHighlights,
+        s["layerImageWidth"] = findCanvas(viewerWindow?.contentView)?.layerImageWidth ?? -1
+        s["backingScale"] = Double(viewerWindow?.backingScaleFactor ?? 0)
+        if let canvas = findCanvas(viewerWindow?.contentView) { s["canvasSize"] = [Double(canvas.bounds.width), Double(canvas.bounds.height)] }
+        s["overlays"] = ["focus": model.showFocus, "sharpness": model.showSharpness, "soft": model.showSoft, "highlights": model.showHighlights,
                          "shadows": model.showShadows, "actualSize": model.isActualSize]
         s["settings"] = ["panelMode": model.settings.panelMode.rawValue, "showPanel": model.settings.showPanel,
                          "showFilmstrip": model.settings.showFilmstrip, "mergePairs": model.settings.mergePairs,
@@ -299,6 +303,8 @@ enum E2ERunner {
             if let d = model.detailAtFocus { sharp["detailAtFocus"] = Double(d) }
             if let p = map.peak { sharp["peak"] = Double(p) }
             sharp["texturedFraction"] = map.texturedFraction
+            if let f = map.softFraction { sharp["softFraction"] = f }
+            sharp["softOverlayShown"] = model.showSoft && model.softOverlay != nil
             if let r = map.sharpestRegion() { sharp["sharpestRegion"] = [r.minX, r.minY, r.width, r.height] }
             s["sharpness"] = sharp
         }

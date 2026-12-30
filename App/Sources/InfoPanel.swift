@@ -111,7 +111,7 @@ struct InfoPanel: View {
             switch s {
             case .time: TimeSection(capture: m.capture, lang: lang)
             case .exposure: ExposureSection(exposure: m.exposure, lang: lang)
-            case .focus: FocusSection(focus: m.focus, detail: model.detailAtFocus, peak: model.sharpness?.peak, analysed: model.sharpness != nil, lang: lang)
+            case .focus: FocusSection(focus: m.focus, detail: model.detailAtFocus, peak: model.sharpness?.peak, soft: model.sharpness?.softFraction, analysed: model.sharpness != nil, lang: lang)
             case .histogram: HistogramSection(histogram: model.histogram, clipping: model.clipping, hasRAW: model.current?.rawURL != nil,
                                               analysingSensor: model.isAnalysingSensor, lang: lang)
             case .device:
@@ -411,6 +411,7 @@ private struct FocusSection: View {
     let focus: FocusInfo?
     let detail: Float?
     let peak: Float?
+    let soft: Double?
     let analysed: Bool
     let lang: AppLanguage
 
@@ -435,6 +436,13 @@ private struct FocusSection: View {
                 }
                 KeyValueRow(key: lang.text(.sharpestAreas), value: peak.map { "\(Int(($0 * 100).rounded()))%" } ?? lang.text(.noTexture))
                     .help(lang.text(.sharpnessHelp))
+                KeyValueRow(key: lang.text(.softShare), value: soft.map { "\(Int(($0 * 100).rounded()))%" } ?? lang.text(.noTexture))
+                    .help(lang.text(.sharpnessHelp))
+                if focus?.frame != nil, let detail {
+                    KeyValueRow(key: lang.text(.focusCheck),
+                                value: lang.text(detail >= 0.55 ? .focusSharp : detail >= SharpnessMap.softThreshold ? .focusSlightlySoft : .focusSoft))
+                        .help(lang.text(.sharpnessHelp))
+                }
             }
         }
     }

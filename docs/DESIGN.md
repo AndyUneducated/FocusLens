@@ -132,10 +132,31 @@ file knows the exact focus frame wins over an approximate one.
 5. Further out, only the small preview each camera embeds in its files is read ahead: one at a
    time, at utility priority, favouring the direction of travel. This is what gives every photo
    a picture while the arrow key is held.
-6. Full resolution is decoded only when 100% zoom or the sharpness map asks for it.
+6. Full resolution is decoded when the zoom shows more than the screen-size rendition holds
+   (any zoom level, not only 100%), or when the sharpness map asks for it.
 7. RAW sensor analysis runs on its own serial queue so it never delays a picture.
 
 All caches are `NSCache` instances and nothing is written to disk.
+
+### Picture fidelity
+
+Picture quality ranks above speed. Four rules follow from measurements on the sample files:
+
+- **RAW files are developed in full, then reduced.** Asked for a reduced size, the system RAW
+  engine returns a draft: on the 60 MP ARW the 3456 px rendition held 27% less fine detail than a
+  reduction of the full development (Laplacian RMS 13.99 against 19.22) and came back in 8 bits
+  instead of 16. The full development is kept in the cache, so zooming in costs nothing more.
+- **At fit size the picture is resampled to the exact device pixels it covers**, with
+  high-quality interpolation, 80 ms after the layout settles. Letting the layer reduce the
+  picture (trilinear filtering blends two half-size copies) is softer.
+- **The photo is placed on whole device pixels**, so at 100% one photo pixel is one screen pixel
+  with no smoothing by the compositor.
+- **Colour space and bit depth are carried through.** Renditions keep the file's colour space
+  (sRGB for the Sony HEIF, Display P3 for iPhone files and developed RAW) and stay deeper than
+  8 bits when the source is; Core Animation colour-matches them to the display.
+
+Known gaps: HDR gain maps in iPhone files are not applied (the picture is shown in SDR), and a
+developed ProRAW comes back from the system in 8 bits per channel.
 
 ### Memory policy
 
@@ -213,6 +234,11 @@ Calibration, measured on the textured cells of real files blurred by a Gaussian 
 | --- | ---: | ---: | ---: | ---: | ---: |
 | iPhone HEIC, `E1 / E4` | 0.086 | 0.037 | 0.025 | 0.015 | 0.010 |
 | Sony 60 MP HEIF, `E1 / E4` | 0.24–0.36 | | | 0.015–0.06 | |
+
+The Soft Areas overlay draws the same map from the other end: textured cells scoring below 0.35
+are tinted, more strongly the lower they score, and the info panel states whether the focus frame
+itself is sharp (0.55 and above), slightly soft, or soft. Cells without texture are never called
+soft.
 
 Known limits: a uniformly textured frame has no flat area to learn the noise level from, so its
 scores read a little low; in-camera sharpening and noise reduction shift the absolute ratio, which

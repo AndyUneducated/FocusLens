@@ -47,6 +47,7 @@ struct FocusLensApp: App {
                 @Bindable var settings = model.settings
                 Toggle(lang.text(.focusPoint), isOn: $model.showFocus).keyboardShortcut("f", modifiers: [])
                 Toggle(lang.text(.sharpness), isOn: $model.showSharpness).keyboardShortcut("s", modifiers: [])
+                Toggle(lang.text(.softAreas), isOn: $model.showSoft).keyboardShortcut("o", modifiers: [])
                 Toggle(lang.text(.highlights), isOn: $model.showHighlights).keyboardShortcut("h", modifiers: [])
                 Toggle(lang.text(.shadows), isOn: $model.showShadows).keyboardShortcut("b", modifiers: [])
                 Toggle(lang.text(.zoomActual), isOn: $model.isActualSize).keyboardShortcut("z", modifiers: [])

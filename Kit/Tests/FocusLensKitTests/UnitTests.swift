@@ -418,4 +418,59 @@ final class AnalysisTests: XCTestCase {
         let map = SharpnessAnalyzer.analyze(Gray8Buffer(width: w, height: h, pixels: px))
         XCTAssertLessThan(map.texturedFraction, 0.05)
     }
+
+    // MARK: Resampling
+
+    private func stripes(width: Int, height: Int, period: Int) -> CGImage {
+        var px = [UInt8](repeating: 255, count: width * height * 4)
+        for y in 0..<height { for x in 0..<width where (x / period) % 2 == 0 {
+            let i = (y * width + x) * 4
+            px[i] = 0; px[i + 1] = 0; px[i + 2] = 0
+        } }
+        let ctx = CGContext(data: &px, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+        return ctx.makeImage()!
+    }
+
+    func testResampledGivesTheExactSizeAndKeepsDetail() throws {
+        let source = stripes(width: 1200, height: 800, period: 6)
+        let copy = try XCTUnwrap(ImageLoader.resampled(source, width: 600, height: 400))
+        XCTAssertEqual(copy.width, 600)
+        XCTAssertEqual(copy.height, 400)
+        // 6 px stripes become 3 px stripes: they must still be clearly black and white.
+        let gray = try XCTUnwrap(Gray8Buffer(image: copy))
+        let row = (0..<600).map { gray.pixels[200 * 600 + $0] }
+        XCTAssertLessThan(row.min()!, 40)
+        XCTAssertGreaterThan(row.max()!, 215)
+    }
+
+    func testResampledToMaxPixelLeavesSmallImagesAlone() {
+        let source = stripes(width: 300, height: 200, period: 5)
+        XCTAssertTrue(ImageLoader.resampled(source, maxPixel: 400) === source)
+        let reduced = ImageLoader.resampled(source, maxPixel: 150)
+        XCTAssertEqual(reduced.width, 150)
+        XCTAssertEqual(reduced.height, 100)
+    }
+
+    // MARK: Soft areas
+
+    func testSoftOverlayMarksOnlySoftTexturedCells() throws {
+        // sharp, soft, very soft, untextured
+        let map = SharpnessMap(columns: 4, rows: 1, values: [0.9, 0.30, 0.02, SharpnessMap.unknown])
+        let overlay = try XCTUnwrap(map.softOverlayImage())
+        // Read the overlay's own bytes: drawing it into an opaque bitmap would drop the alpha.
+        let data = try XCTUnwrap(overlay.dataProvider?.data) as Data
+        let alpha = (0..<4).map { data[$0 * overlay.bitsPerPixel / 8 + 3] }
+        XCTAssertEqual(alpha[0], 0, "a sharp cell is left clear")
+        XCTAssertGreaterThan(alpha[1], 0, "a soft cell is tinted")
+        XCTAssertGreaterThan(alpha[2], alpha[1], "a softer cell is tinted more strongly")
+        XCTAssertEqual(alpha[3], 0, "a cell without texture is never called soft")
+    }
+
+    func testSoftFractionCountsTexturedCellsOnly() {
+        var values = [Float](repeating: 0.8, count: 6) + [Float](repeating: 0.1, count: 2) + [Float](repeating: SharpnessMap.unknown, count: 8)
+        XCTAssertEqual(SharpnessMap(columns: 4, rows: 4, values: values).softFraction ?? -1, 0.25, accuracy: 0.0001)
+        values = [0.1, 0.1, SharpnessMap.unknown, SharpnessMap.unknown]
+        XCTAssertNil(SharpnessMap(columns: 2, rows: 2, values: values).softFraction, "too little texture to say")
+    }
 }

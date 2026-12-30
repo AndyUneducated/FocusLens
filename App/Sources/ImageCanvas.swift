@@ -12,6 +12,7 @@ struct CanvasContent {
     var focusFrame: CGRect?
     var focusExact = true
     var sharpnessOverlay: CGImage?
+    var softOverlay: CGImage?
     var highlightMask: CGImage?
     var shadowMask: CGImage?
     var actualSize = false
@@ -24,12 +25,15 @@ struct ImageCanvas: NSViewRepresentable {
     var content: CanvasContent
     var scrollMode: ScrollMode = .zoom
     var onActualSizeChange: (Bool) -> Void
+    /// Called when the zoom shows more detail than the picture in `content` holds.
+    var onNeedsFullResolution: () -> Void = {}
     /// Called with -1 or +1 when the wheel asks for the previous or next photo.
     var onNavigate: (Int) -> Void = { _ in }
 
     func makeNSView(context: Context) -> CanvasView {
         let view = CanvasView()
         view.onActualSizeChange = onActualSizeChange
+        view.onNeedsFullResolution = onNeedsFullResolution
         view.onNavigate = onNavigate
         view.scrollMode = scrollMode
         return view
@@ -39,14 +43,21 @@ struct ImageCanvas: NSViewRepresentable {
         view.onNavigate = onNavigate
         view.scrollMode = scrollMode
         view.onActualSizeChange = onActualSizeChange
+        view.onNeedsFullResolution = onNeedsFullResolution
         view.apply(content)
     }
 }
 
 final class CanvasView: NSView {
     var onActualSizeChange: ((Bool) -> Void)?
+    var onNeedsFullResolution: (() -> Void)?
     var onNavigate: ((Int) -> Void)?
     var scrollMode: ScrollMode = .zoom
+    /// The picture resampled to the exact device pixels it covers on screen, and what it was made from.
+    private var fitted: (source: CGImage, width: Int, image: CGImage)?
+    private var fitWork: DispatchWorkItem?
+    private var fitTarget = 0
+    private static let resampleQueue = DispatchQueue(label: "focuslens.resample", qos: .userInitiated)
     /// Scroll distance collected towards the next photo step, and when the last step happened.
     private var navigationTravel: CGFloat = 0
     private var lastNavigation = Date.distantPast
@@ -54,6 +65,7 @@ final class CanvasView: NSView {
     private let contentLayer = CALayer()
     private let imageLayer = CALayer()
     private let sharpnessLayer = CALayer()
+    private let softLayer = CALayer()
     private let highlightLayer = CALayer()
     private let shadowLayer = CALayer()
     private let focusLayer = CAShapeLayer()
@@ -73,7 +85,7 @@ final class CanvasView: NSView {
         layer?.masksToBounds = true
         contentLayer.anchorPoint = .zero
         layer?.addSublayer(contentLayer)
-        for sub in [imageLayer, shadowLayer, highlightLayer, sharpnessLayer] {
+        for sub in [imageLayer, shadowLayer, highlightLayer, softLayer, sharpnessLayer] {
             sub.anchorPoint = .zero
             sub.contentsGravity = .resize
             contentLayer.addSublayer(sub)
@@ -83,6 +95,7 @@ final class CanvasView: NSView {
         highlightLayer.magnificationFilter = .nearest
         shadowLayer.magnificationFilter = .nearest
         sharpnessLayer.magnificationFilter = .linear
+        softLayer.magnificationFilter = .linear
         focusShadowLayer.fillColor = nil
         focusShadowLayer.strokeColor = NSColor.black.withAlphaComponent(0.55).cgColor
         focusLayer.fillColor = nil
@@ -130,9 +143,12 @@ final class CanvasView: NSView {
         }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        imageLayer.contents = new.image
+        if let f = fitted, f.source !== new.image { fitted = nil }
+        imageLayer.contents = fitted?.image ?? new.image
         sharpnessLayer.contents = new.sharpnessOverlay
         sharpnessLayer.isHidden = new.sharpnessOverlay == nil
+        softLayer.contents = new.softOverlay
+        softLayer.isHidden = new.softOverlay == nil
         highlightLayer.contents = new.highlightMask
         highlightLayer.isHidden = new.highlightMask == nil
         shadowLayer.contents = new.shadowMask
@@ -173,7 +189,10 @@ final class CanvasView: NSView {
         // it drift so far that empty space opens on an axis where it is larger.
         if w <= bounds.width { x = (bounds.width - w) / 2 } else { x = min(0, max(bounds.width - w, x)) }
         if h <= bounds.height { y = (bounds.height - h) / 2 } else { y = min(0, max(bounds.height - h, y)) }
-        return CGRect(x: x, y: y, width: w, height: h)
+        // Land on whole device pixels: a photo placed half a pixel off is smoothed by the
+        // compositor, which costs exactly the fine detail 100 % is there to show.
+        let k = backingScale
+        return CGRect(x: (x * k).rounded() / k, y: (y * k).rounded() / k, width: (w * k).rounded() / k, height: (h * k).rounded() / k)
     }
 
     private func relayout(animated: Bool) {
@@ -192,7 +211,7 @@ final class CanvasView: NSView {
         CATransaction.setAnimationDuration(0.18)
         contentLayer.frame = rect
         let local = CGRect(origin: .zero, size: rect.size)
-        for sub in [imageLayer, sharpnessLayer, highlightLayer, shadowLayer] { sub.frame = local }
+        for sub in [imageLayer, sharpnessLayer, softLayer, highlightLayer, shadowLayer] { sub.frame = local }
         // Past 100 % show real pixels, not a smoothed guess.
         let rendition = content.image.map { CGFloat($0.width) } ?? 1
         let magnifying = rect.width * backingScale > rendition * 1.01
@@ -200,7 +219,65 @@ final class CanvasView: NSView {
         imageLayer.minificationFilter = .trilinear
         layoutFocus(in: rect)
         CATransaction.commit()
+        updateRendition(for: rect)
     }
+
+    /// Keeps what is on screen as sharp as the file allows.
+    ///
+    /// Zoomed past the picture in hand, it asks for the full-resolution one. Shown smaller than
+    /// the picture in hand, it swaps in a copy resampled to the exact device pixels, because the
+    /// layer's own reduction is soft. The swap follows a short pause so gestures stay fluid.
+    private func updateRendition(for rect: CGRect) {
+        guard let source = content.image else {
+            fitWork?.cancel()
+            fitted = nil
+            return
+        }
+        let width = Int((rect.width * backingScale).rounded()), height = Int((rect.height * backingScale).rounded())
+        if scale != nil, Double(width) > Double(source.width) * 1.02, CGFloat(source.width) < photoSize.width - 1 {
+            DispatchQueue.main.async { [weak self] in self?.onNeedsFullResolution?() }
+        }
+        let reducing = width > 0 && height > 0 && Double(source.width) > Double(width) * 1.02 && width * height <= 32_000_000
+        guard reducing else {
+            fitWork?.cancel()
+            fitTarget = 0
+            if fitted != nil {
+                fitted = nil
+                setImageContents(source)
+            }
+            return
+        }
+        if let f = fitted, f.source === source, f.width == width { return }
+        // Never stretch a smaller copy: fall back to the source until the new copy is ready.
+        if let f = fitted, f.width < width {
+            fitted = nil
+            setImageContents(source)
+        }
+        guard fitTarget != width || fitWork == nil || fitWork!.isCancelled else { return }
+        fitWork?.cancel()
+        fitTarget = width
+        var work: DispatchWorkItem!
+        work = DispatchWorkItem { [weak self] in
+            guard !work.isCancelled, let copy = ImageLoader.resampled(source, width: width, height: height) else { return }
+            DispatchQueue.main.async {
+                guard let self, !work.isCancelled, self.content.image === source, self.fitTarget == width else { return }
+                self.fitted = (source, width, copy)
+                self.setImageContents(copy)
+            }
+        }
+        fitWork = work
+        Self.resampleQueue.asyncAfter(deadline: .now() + 0.08, execute: work)
+    }
+
+    private func setImageContents(_ image: CGImage) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        imageLayer.contents = image
+        CATransaction.commit()
+    }
+
+    /// Width in pixels of the picture actually on the layer, for tests.
+    var layerImageWidth: Int { (imageLayer.contents as! CGImage?)?.width ?? 0 }
 
     private func layoutFocus(in rect: CGRect) {
         guard let frame = content.focusFrame else {

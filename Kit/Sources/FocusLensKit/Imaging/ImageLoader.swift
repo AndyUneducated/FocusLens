@@ -30,6 +30,12 @@ public enum ImageLoader {
     /// Decodes the real image data, scaled so its longer side is at most `maxPixel`.
     /// Pass `nil` for the full resolution.
     public static func image(of url: URL, maxPixel: Int?) -> CGImage? {
+        // Asked for a reduced size, the system RAW engine switches to a draft rendering that is
+        // visibly softer. Develop the RAW in full and reduce that instead.
+        if let maxPixel, PhotoLibrary.isRAW(url) {
+            guard let full = image(of: url, maxPixel: nil) else { return nil }
+            return resampled(full, maxPixel: maxPixel)
+        }
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
         var limit = maxPixel
         if limit == nil, let size = displaySize(of: url) { limit = Int(max(size.width, size.height)) }
@@ -40,6 +46,35 @@ public enum ImageLoader {
         ]
         if let limit { options[kCGImageSourceThumbnailMaxPixelSize] = limit }
         return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+    }
+
+    /// Reduces `image` so its longer side is at most `maxPixel`, with high-quality resampling.
+    /// Returns the image itself when it is already small enough.
+    public static func resampled(_ image: CGImage, maxPixel: Int) -> CGImage {
+        let longer = max(image.width, image.height)
+        guard longer > maxPixel, maxPixel > 0 else { return image }
+        let k = Double(maxPixel) / Double(longer)
+        let w = max(1, Int((Double(image.width) * k).rounded())), h = max(1, Int((Double(image.height) * k).rounded()))
+        return resampled(image, width: w, height: h) ?? image
+    }
+
+    /// Redraws `image` at exactly `width` x `height` pixels with high-quality resampling, keeping
+    /// its colour space and (for sources deeper than 8 bits) 16 bits per channel.
+    ///
+    /// The viewer uses this to show a photo at the exact pixel size of its place on screen: the
+    /// graphics card's own reduction (blending between half-size copies) is noticeably softer.
+    public static func resampled(_ image: CGImage, width: Int, height: Int) -> CGImage? {
+        guard width > 0, height > 0 else { return nil }
+        let deep = image.bitsPerComponent > 8
+        var space = image.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!
+        if space.model != .rgb || !space.supportsOutput { space = CGColorSpace(name: CGColorSpace.displayP3)! }
+        var info = CGImageAlphaInfo.noneSkipLast.rawValue
+        if deep { info |= CGBitmapInfo.byteOrder16Little.rawValue }
+        guard let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: deep ? 16 : 8,
+                                  bytesPerRow: 0, space: space, bitmapInfo: info) else { return nil }
+        ctx.interpolationQuality = .high
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return ctx.makeImage()
     }
 
     /// A small stand-in picture for look-ahead: the preview the camera embedded in the file.

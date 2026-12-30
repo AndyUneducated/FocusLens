@@ -244,7 +244,8 @@ def scenario_analysis():
         WINDOW,
         {"open": sample("DSC01502.HIF")}, {"wait": True},
         {"set": {"showSharpness": True}}, {"wait": True}, {"sleep": 0.3}, {"state": "sharp"}, {"snapshot": "sony-sharpness"},
-        {"set": {"showSharpness": False, "showHighlights": True, "showShadows": True}}, {"wait": True}, {"sleep": 0.3},
+        {"set": {"showSharpness": False, "showSoft": True}}, {"wait": True}, {"sleep": 0.3}, {"state": "soft"}, {"snapshot": "sony-soft"},
+        {"set": {"showSoft": False, "showHighlights": True, "showShadows": True}}, {"wait": True}, {"sleep": 0.3},
         {"state": "clip"}, {"snapshot": "sony-clipping"},
         {"set": {"showHighlights": False, "showShadows": False, "showSharpness": True}},
         {"action": "last"}, {"wait": True}, {"sleep": 0.3}, {"state": "heic"}, {"snapshot": "heic-sharpness"},
@@ -257,6 +258,10 @@ def scenario_analysis():
     check(sharp["columns"] == 9504 // 32 and sharp["rows"] == 6336 // 32, "sharpness map is computed at full resolution")
     check(sharp.get("peak", 0) > 0.7, f"a sharp frame has sharp areas (peak {sharp.get('peak')})")
     check("texturedFraction" in sharp, "texture coverage is reported")
+    soft = s["soft"]["sharpness"]
+    check(soft["softOverlayShown"] and s["soft"]["overlays"]["soft"], "the soft-areas overlay is drawn when switched on")
+    check(not sharp["softOverlayShown"], "and is not drawn while it is off")
+    check(0 < soft.get("softFraction", -1) < 1, f"part of the frame is soft, part is not (soft share {soft.get('softFraction', -1)*100:.0f} %)")
     c = s["clip"]["clipping"]
     check(0 < c["highlights"] < 0.5 and 0 < c["shadows"] < 0.9, "rendered clipping fractions are plausible")
     check("sensorHighlights" in c, "RAW-backed photo reports sensor-level clipping")
@@ -276,7 +281,7 @@ def scenario_keyboard():
         {"key": "right"}, {"wait": True}, {"state": "right2"},
         {"key": "left"}, {"wait": True}, {"state": "left"},
         {"key": "space"}, {"wait": True}, {"state": "space"},
-        {"key": "f"}, {"key": "h"}, {"key": "b"}, {"key": "s"}, {"wait": True}, {"state": "toggled"},
+        {"key": "f"}, {"key": "h"}, {"key": "b"}, {"key": "s"}, {"key": "o"}, {"wait": True}, {"state": "toggled"},
         {"key": "z"}, {"wait": True}, {"sleep": 0.3}, {"state": "zoomed"},
         {"key": "z"}, {"key": "cmd-i"}, {"key": "cmd-t"}, {"sleep": 0.3}, {"state": "chrome"},
     ])
@@ -287,8 +292,8 @@ def scenario_keyboard():
     check(s["left"]["index"] == 1, "left arrow goes back")
     check(s["space"]["index"] == 2, "space goes forward")
     o = s["toggled"]["overlays"]
-    check(o == {"focus": False, "highlights": True, "shadows": True, "sharpness": True, "actualSize": False},
-          f"F, H, B, S toggle the overlays: {o}")
+    check(o == {"focus": False, "highlights": True, "shadows": True, "sharpness": True, "soft": True, "actualSize": False},
+          f"F, H, B, S, O toggle the overlays: {o}")
     check(s["zoomed"]["zoomPercent"] == 100, "Z zooms to 100 %")
     c = s["chrome"]
     check(c["zoomPercent"] < 100 and c["settings"]["showPanel"] is False and c["settings"]["showFilmstrip"] is False,
@@ -396,8 +401,8 @@ def scenario_scroll():
     """Mouse wheel: zooms by default; the setting switches it to browsing photos or to nothing."""
     s = run("scroll", [
         WINDOW, {"open": sample("DSC01502.HIF")}, {"wait": True}, {"sleep": 0.4}, {"state": "start"},
-        {"scroll": 3}, {"scroll": 3}, {"sleep": 0.2}, {"state": "zoomedIn"},
-        {"scroll": -3}, {"scroll": -3}, {"scroll": -3}, {"scroll": -3}, {"sleep": 0.2}, {"state": "zoomedOut"},
+        {"scroll": 3}, {"scroll": 3}, {"scroll": 3}, {"scroll": 3}, {"sleep": 1.5}, {"state": "zoomedIn"},
+        {"scroll": -3}, {"scroll": -3}, {"scroll": -3}, {"scroll": -3}, {"scroll": -3}, {"scroll": -3}, {"scroll": -3}, {"sleep": 0.2}, {"state": "zoomedOut"},
         {"setting": {"scrollMode": "navigate"}}, {"sleep": 0.2},
         {"scroll": -1}, {"wait": True}, {"state": "wheelNext"},
         {"scroll": -1}, {"wait": True}, {"state": "wheelNext2"},
@@ -411,6 +416,12 @@ def scenario_scroll():
     check(s["start"]["settings"]["scrollMode"] == "zoom", "the wheel zooms by default")
     check(s["zoomedIn"]["zoomPercent"] > fit * 1.5, f"wheel up zooms in ({fit}% to {s['zoomedIn']['zoomPercent']}%)")
     check(s["zoomedIn"]["index"] == 0, "zooming does not change the photo")
+    st, zi = s["start"], s["zoomedIn"]
+    covered = st["pixelSize"][0] * st["zoomPercent"] / 100
+    check(abs(st["layerImageWidth"] - covered) <= max(4, covered * 0.01),
+          f"at fit the picture is resampled to its exact screen pixels ({st['layerImageWidth']} px for {covered:.0f} px)")
+    check(zi["renditionSize"][0] == zi["pixelSize"][0],
+          f"zooming in by wheel loads the full resolution ({zi['renditionSize'][0]} of {zi['pixelSize'][0]} px wide)")
     check(s["zoomedOut"]["zoomPercent"] == fit, "wheel down zooms back out and stops at fit")
     check(s["wheelNext"]["index"] == 1 and s["wheelNext2"]["index"] == 2, "in browse mode one notch down is one photo forward")
     check(s["wheelPrevious"]["index"] == 1, "and one notch up goes back")

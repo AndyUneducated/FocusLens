@@ -25,6 +25,7 @@ enum L: CaseIterable {
     case meterAverage, meterCenter, meterSpot, meterMultiSpot, meterPattern, meterPartial, meterOther
     case clippedHighlights, clippedShadows, sensorClipped, lostInNoise, analysing, unavailable
     case legendUnrecoverable, legendRecoverable, legendRendered, legendSharp
+    case softAreas, legendSoft, softShare, focusCheck, focusSharp, focusSlightlySoft, focusSoft
     case unknownTime, timeZoneUnknown, zoneFromGPS, zoneFromPair
     case safeShutterOK, safeShutterSlow, safeShutterUnknown
     // Empty state and menus
@@ -137,6 +138,13 @@ enum L: CaseIterable {
         case .legendRecoverable: return "Recoverable from RAW"
         case .legendRendered: return "Clipped in this file"
         case .legendSharp: return "Sharp detail"
+        case .softAreas: return "Soft Areas"
+        case .legendSoft: return "Out of focus or blurred"
+        case .softShare: return "Soft areas"
+        case .focusCheck: return "Focus check"
+        case .focusSharp: return "Sharp at the focus point"
+        case .focusSlightlySoft: return "Slightly soft at the focus point"
+        case .focusSoft: return "Soft at the focus point"
         case .unknownTime: return "No capture time"
         case .timeZoneUnknown: return "Time zone not recorded"
         case .zoneFromGPS: return "zone from GPS"
@@ -289,6 +297,13 @@ enum L: CaseIterable {
         case .legendRecoverable: return "可从 RAW 恢复"
         case .legendRendered: return "此文件中已溢出"
         case .legendSharp: return "清晰的细节"
+        case .softAreas: return "失焦区域"
+        case .legendSoft: return "失焦或模糊"
+        case .softShare: return "模糊区域占比"
+        case .focusCheck: return "对焦检查"
+        case .focusSharp: return "对焦点清晰"
+        case .focusSlightlySoft: return "对焦点略软"
+        case .focusSoft: return "对焦点模糊"
         case .unknownTime: return "无拍摄时间"
         case .timeZoneUnknown: return "未记录时区"
         case .zoneFromGPS: return "时区来自 GPS"

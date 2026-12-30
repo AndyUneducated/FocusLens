@@ -64,6 +64,31 @@ public struct SharpnessMap: Sendable {
                       width: Double(maxX - minX + 1) / Double(columns), height: Double(maxY - minY + 1) / Double(rows))
     }
 
+    /// Cells below this score count as soft: out of focus, or blurred by motion.
+    public static let softThreshold: Float = 0.35
+
+    /// Share of the textured cells that are soft. `nil` when there is too little texture to say.
+    public var softFraction: Double? {
+        let textured = values.filter { $0 >= 0 }
+        guard textured.count >= 8 else { return nil }
+        return Double(textured.filter { $0 < Self.softThreshold }.count) / Double(textured.count)
+    }
+
+    /// A magenta overlay over the soft cells, stronger the softer they are. Cells without
+    /// texture stay clear: a blank wall cannot be told from a blurred one.
+    public func softOverlayImage() -> CGImage? {
+        var px = [UInt8](repeating: 0, count: columns * rows * 4)
+        let limit = Self.softThreshold + 0.10
+        for i in 0..<(columns * rows) where values[i] >= 0 && values[i] < limit {
+            let a = min(1, (limit - values[i]) / limit * 1.5) * 0.46
+            px[i * 4] = UInt8(255 * a)
+            px[i * 4 + 1] = UInt8(50 * a)
+            px[i * 4 + 2] = UInt8(170 * a)
+            px[i * 4 + 3] = UInt8(255 * a)
+        }
+        return CGImage.fromRGBA(px, width: columns, height: rows)
+    }
+
     /// A green overlay whose opacity follows the sharpness, to lay over the photo.
     public func overlayImage() -> CGImage? {
         var px = [UInt8](repeating: 0, count: columns * rows * 4)

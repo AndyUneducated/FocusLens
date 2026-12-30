@@ -88,6 +88,7 @@ final class ViewerModel {
     private(set) var clipping: ClippingResult?
     private(set) var sharpness: SharpnessMap?
     private(set) var sharpnessOverlay: CGImage?
+    private(set) var softOverlay: CGImage?
     private(set) var isAnalysingSharpness = false
     private(set) var isAnalysingSensor = false
     private(set) var timings = LoadTimings()
@@ -102,6 +103,8 @@ final class ViewerModel {
     // Overlays
     var showFocus = true
     var showSharpness = false { didSet { if showSharpness { ensureSharpness() } } }
+    /// Marks what is out of focus or blurred; drawn from the same map as the sharp areas.
+    var showSoft = false { didSet { if showSoft { ensureSharpness() } } }
     var showHighlights = false
     var showShadows = false
 
@@ -267,6 +270,7 @@ final class ViewerModel {
         clipping = nil
         sharpness = nil
         sharpnessOverlay = nil
+        softOverlay = nil
     }
 
     // MARK: Showing a photo
@@ -294,6 +298,7 @@ final class ViewerModel {
         clipping = nil
         sharpness = nil
         sharpnessOverlay = nil
+        softOverlay = nil
         isAnalysingSharpness = false
         isAnalysingSensor = false
         isActualSize = false
@@ -362,7 +367,16 @@ final class ViewerModel {
             guard token.isCurrent(gen) else { return }
             var display = cache.image(for: Self.key(url, .display))
             if needsDisplay || display == nil {
-                display = ImageLoader.image(of: url, maxPixel: maxPixel)
+                if PhotoLibrary.isRAW(url) {
+                    // A RAW is developed in full either way (a reduced decode is a soft draft),
+                    // so keep the full picture: zooming in then needs no second development.
+                    if let full = cache.image(for: Self.key(url, .full)) ?? ImageLoader.image(of: url, maxPixel: nil) {
+                        cache.store(full, for: Self.key(url, .full))
+                        display = ImageLoader.resampled(full, maxPixel: maxPixel)
+                    }
+                } else {
+                    display = ImageLoader.image(of: url, maxPixel: maxPixel)
+                }
                 if let display { cache.store(display, for: Self.key(url, .display)) }
             }
             guard let display else {
@@ -389,7 +403,7 @@ final class ViewerModel {
                 self.prefetch(around: i, generation: gen)
                 self.previewQueue.isSuspended = false
                 if self.isActualSize { self.ensureFullResolution() }
-                if self.showSharpness { self.ensureSharpness() }
+                if self.showSharpness || self.showSoft { self.ensureSharpness() }
             }
             // Tonal analysis runs on a small copy, so it is ready moments after the picture.
             guard token.isCurrent(gen), let buffer = RGBA8Buffer(image: display, maxPixel: 1400) else { return }
@@ -481,7 +495,17 @@ final class ViewerModel {
 
     // MARK: On-demand work
 
-    /// Loads every pixel of the photo, needed to judge sharpness at 100 %.
+    private var fullRequestedGeneration = -1
+
+    /// The canvas is showing the photo larger than the picture it was given has pixels for.
+    func requestFullResolution() {
+        guard imageQuality == .display || imageQuality == .preview, fullRequestedGeneration != generation else { return }
+        fullRequestedGeneration = generation
+        ensureFullResolution()
+    }
+
+    /// Loads every pixel of the photo, needed to judge sharpness at 100 % and at any zoom past
+    /// what the screen-size picture can show.
     private func ensureFullResolution() {
         guard let photo = current, imageQuality == .display || imageQuality == .preview else { return }
         let url = photo.displayURL
@@ -519,11 +543,12 @@ final class ViewerModel {
             }
             cache.store(full, for: Self.key(url, .full))
             let map = SharpnessAnalyzer.analyze(gray)
-            let overlay = map.overlayImage()
+            let overlay = map.overlayImage(), soft = map.softOverlayImage()
             Task { @MainActor in
                 guard self.generation == gen else { return }
                 self.sharpness = map
                 self.sharpnessOverlay = overlay
+                self.softOverlay = soft
                 self.isAnalysingSharpness = false
             }
         }
@@ -569,7 +594,7 @@ final class ViewerModel {
         guard current != nil else { return true }
         if decodeFailed { return metadata != nil }
         let imageReady = isActualSize ? imageQuality == .full : imageQuality >= .display
-        let sharpnessReady = !showSharpness || sharpness != nil
+        let sharpnessReady = !(showSharpness || showSoft) || sharpness != nil
         return imageReady && metadata != nil && histogram != nil && sharpnessReady && !isAnalysingSensor
     }
 
