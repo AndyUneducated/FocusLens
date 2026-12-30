@@ -111,66 +111,146 @@ public enum SharpnessAnalyzer {
 
     /// Computes the map from full-resolution luminance.
     ///
-    /// Blur removes the finest detail first. The analyser therefore measures detail energy (the
-    /// mean squared response of a 3×3 Laplacian) at two scales, the original pixels and a 4×
-    /// reduction, and scores each cell by the ratio of the two. A crisp edge keeps much of its
-    /// energy at pixel scale; a blurred edge keeps almost none, whatever its contrast. Because it
-    /// is a ratio, a bright sign and a dim fabric are judged alike, which a plain contrast
-    /// measure cannot do.
+    /// Blur widens edges. For every cell the analyser takes the steepest brightness steps it
+    /// holds (the 97th percentile of the gradient) and divides them by the cell's own contrast
+    /// (its brightness range). A crisp edge crosses its whole contrast within a pixel or two and
+    /// scores near 1; an edge spread over ten pixels scores a fifth of that, however strong it
+    /// is. Because it is a ratio, a bright sign and a dim fabric are judged alike.
     ///
-    /// Sensor noise also lives at pixel scale and would read as "sharp", so the noise energy is
-    /// estimated from the flattest cells of the frame and subtracted, and cells whose coarse
-    /// energy does not rise clearly above it are reported as untextured.
+    /// Sensor noise is the trap. It is as fine as real detail, and a smooth out-of-focus
+    /// background has little else in it. An earlier version compared detail energy at two
+    /// scales and subtracted one noise level for the whole frame; on a developed RAW the noise
+    /// left over in the brighter areas read as detail and a blurred background came out sharp.
+    /// Three things keep noise out here: large photos are measured at half size, where noise is
+    /// a quarter as strong and real edges are still one or two pixels wide; the noise level is
+    /// estimated per brightness (noise grows with light) and taken out of the gradient; and a
+    /// cell whose contrast does not stand clear of its noise gets no verdict at all.
     public static func analyze(_ gray: Gray8Buffer) -> SharpnessMap {
         let cell = Self.cell
         let cols = max(1, gray.width / cell), rows = max(1, gray.height / cell)
         guard gray.width >= cell * 2, gray.height >= cell * 2 else {
             return SharpnessMap(columns: cols, rows: rows, values: [Float](repeating: SharpnessMap.unknown, count: cols * rows))
         }
-        let quarter = downsample(downsample(gray))
-        let fine = energy(gray, cell: cell, columns: cols, rows: rows)
-        let coarse = energy(quarter, cell: cell / 4, columns: cols, rows: rows)
+        let halve = max(gray.width, gray.height) >= halfSizeFrom
+        let g = halve ? downsample(gray) : gray
+        let c = halve ? cell / 2 : cell
+        let measured = measure(g, cell: c, columns: cols, rows: rows)
+        let sigma = noiseSigma(energy(g, cell: c, columns: cols, rows: rows), brightness: measured.brightness)
 
-        // Noise: the flattest tenth of the frame shows what pure noise contributes at pixel scale.
-        // Averaging 4×4 pixels divides noise variance by 16, hence the coarse-scale share.
-        let noiseFine = fine.sorted()[fine.count / 10]
-        let noiseCoarse = noiseFine / 16
-        let textureGate = max(18, noiseCoarse * 4)
-
-        var ratios = [Float](repeating: SharpnessMap.unknown, count: cols * rows)
-        for i in 0..<ratios.count {
-            let c = coarse[i] - noiseCoarse
-            guard c > textureGate else { continue }
-            ratios[i] = max(0, fine[i] - noiseFine) / c
+        var steepness = [Float](repeating: SharpnessMap.unknown, count: cols * rows)
+        for i in 0..<steepness.count {
+            let contrast = measured.contrast[i]
+            // Contrast must stand clear of the noise, or the "edges" are noise.
+            guard contrast > max(12, 10 * sigma[i]) else { continue }
+            // The 97th percentile of the gradient of pure noise is about 3.7 sigma.
+            let noise = 3.7 * sigma[i], gradient = measured.gradient[i]
+            steepness[i] = max(0, gradient * gradient - noise * noise).squareRoot() / contrast
         }
-        let scale = fullScaleRatio(ratios)
-        let values = ratios.map { $0 < 0 ? SharpnessMap.unknown : score(ratio: $0, fullScale: scale) }
+        let top = fullScale(steepness)
+        let values = steepness.map { $0 < 0 ? SharpnessMap.unknown : score(steepness: $0, fullScale: top) }
         return SharpnessMap(columns: cols, rows: rows, values: smooth(values, columns: cols, rows: rows))
     }
 
-    /// The ratio that counts as "fully sharp" for this photo.
+    /// Photos at least this long on a side are measured at half size.
+    static let halfSizeFrom = 6000
+
+    /// The steepness that counts as "fully sharp" for this photo.
     ///
-    /// Cameras differ in how crisp their output is (a 60 MP mirrorless file holds more pixel-level
-    /// contrast than a phone's processed HEIC), so the top of the scale follows the best detail
-    /// found in the frame. It is bounded on both sides: a photo with nothing sharp in it cannot
-    /// lower the bar below 0.10 and promote its blur to "sharp".
-    static func fullScaleRatio(_ ratios: [Float]) -> Float {
-        let textured = ratios.filter { $0 >= 0 }.sorted()
-        guard !textured.isEmpty else { return 0.10 }
+    /// Cameras and lenses differ in how crisp their best detail is, so the top of the scale
+    /// follows the best detail found in the frame. It is bounded below: a photo with nothing
+    /// sharp in it cannot lower the bar and promote its blur to "sharp".
+    static func fullScale(_ steepness: [Float]) -> Float {
+        let textured = steepness.filter { $0 >= 0 }.sorted()
+        guard !textured.isEmpty else { return 0.6 }
         let best = textured[min(textured.count - 1, Int(Double(textured.count) * 0.95))]
-        return min(0.40, max(0.10, best))
+        return min(1.0, max(0.6, best))
     }
 
-    /// Maps the fine-to-coarse energy ratio onto 0...1 on a logarithmic scale that spans a factor
-    /// of 8 below the full-scale ratio.
+    /// Steepness below this is plain blur: an edge spread over eight pixels or more.
+    static let blurSteepness: Float = 0.25
+
+    /// Maps steepness onto 0...1 between plain blur and the photo's best detail.
+    static func score(steepness: Float, fullScale: Float = 0.6) -> Float {
+        min(1, max(0, (steepness - blurSteepness) / (fullScale - blurSteepness)))
+    }
+
+    /// Per cell: the 97th percentile of the gradient magnitude, the brightness range (2nd to
+    /// 98th percentile) and the mean brightness.
+    static func measure(_ g: Gray8Buffer, cell: Int, columns: Int, rows: Int) -> (gradient: [Float], contrast: [Float], brightness: [Float]) {
+        let w = g.width, h = g.height
+        var gradient = [Float](repeating: 0, count: columns * rows)
+        var contrast = [Float](repeating: 0, count: columns * rows)
+        var brightness = [Float](repeating: 0, count: columns * rows)
+        g.pixels.withUnsafeBufferPointer { p in
+            gradient.withUnsafeMutableBufferPointer { outG in
+                contrast.withUnsafeMutableBufferPointer { outC in
+                    brightness.withUnsafeMutableBufferPointer { outB in
+                        DispatchQueue.concurrentPerform(iterations: rows) { row in
+                            var steps = [Int](repeating: 0, count: 362), levels = [Int](repeating: 0, count: 256)
+                            let yStart = max(1, row * cell), yEnd = min(h - 1, (row + 1) * cell)
+                            for col in 0..<columns {
+                                let xStart = max(1, col * cell), xEnd = min(w - 1, (col + 1) * cell)
+                                for k in 0..<steps.count { steps[k] = 0 }
+                                for k in 0..<levels.count { levels[k] = 0 }
+                                var count = 0, sum = 0
+                                var y = yStart
+                                while y < yEnd {
+                                    let line = y * w
+                                    var x = xStart
+                                    while x < xEnd {
+                                        let i = line + x
+                                        let dx: Int = Int(p[i + 1]) - Int(p[i - 1])
+                                        let dy: Int = Int(p[i + w]) - Int(p[i - w])
+                                        let magnitude = Int(Double(dx * dx + dy * dy).squareRoot())
+                                        steps[min(steps.count - 1, magnitude)] += 1
+                                        levels[Int(p[i])] += 1
+                                        sum += Int(p[i])
+                                        count += 1
+                                        x += 1
+                                    }
+                                    y += 1
+                                }
+                                guard count > 0 else { continue }
+                                func percentile(_ histogram: [Int], _ share: Double) -> Int {
+                                    let target = Int(Double(count) * share)
+                                    var seen = 0
+                                    for (value, n) in histogram.enumerated() {
+                                        seen += n
+                                        if seen > target { return value }
+                                    }
+                                    return histogram.count - 1
+                                }
+                                let i = row * columns + col
+                                // A central difference spans two pixels, so a one-pixel step reads as its full height.
+                                outG[i] = Float(percentile(steps, 0.97))
+                                outC[i] = Float(percentile(levels, 0.98) - percentile(levels, 0.02))
+                                outB[i] = Float(sum) / Float(count)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return (gradient, contrast, brightness)
+    }
+
+    /// Noise per cell, in brightness levels, from the flattest cells of similar brightness.
     ///
-    /// Calibrated on real camera files blurred by known amounts: straight-from-camera detail sits
-    /// around 0.08–0.3; a Gaussian blur of σ = 1 px divides the ratio by about 3.5 and σ = 2.5 px
-    /// by about 8, which is where the score reaches 0.
-    static func score(ratio: Float, fullScale: Float = 0.10) -> Float {
-        let lo = fullScale / 8
-        guard ratio > lo else { return 0 }
-        return min(1, log10(ratio / lo) / log10(fullScale / lo))
+    /// The mean squared Laplacian of pure noise is 20 sigma². The flattest tenth of the cells at
+    /// a given brightness shows what noise alone contributes there. A frame with no flat area
+    /// at all would pass its texture off as noise, so the estimate is capped at what a camera
+    /// file plausibly holds.
+    static func noiseSigma(_ energy: [Float], brightness: [Float]) -> [Float] {
+        let bins = 16
+        var byBin = [[Float]](repeating: [], count: bins)
+        for i in 0..<energy.count { byBin[min(bins - 1, Int(brightness[i]) / (256 / bins))].append(energy[i]) }
+        let sortedAll = energy.sorted()
+        let overall = sortedAll[sortedAll.count / 10]
+        let table: [Float] = byBin.map { cells in
+            guard cells.count >= 40 else { return overall }
+            return cells.sorted()[cells.count / 10]
+        }
+        return brightness.map { min(6, (table[min(bins - 1, Int($0) / (256 / bins))] / 20).squareRoot()) }
     }
 
     /// 2×2 box reduction.

@@ -197,6 +197,10 @@ struct ViewerView: View {
                 .labelStyle(.titleAndIcon)
                 .help("\(lang.text(.copyTo)) \(settings.copyDestination.lastPathComponent)  (⇧⌘C)")
                 .disabled(model.current == nil)
+            Button { model.deleteCurrent() } label: { Label(lang.text(.moveToTrash), systemImage: "trash") }
+                .help("\(lang.text(.moveToTrash))  (⌘⌫)")
+                .disabled(model.current == nil)
+                .accessibilityIdentifier("trashButton")
             Toggle(isOn: $settings.showPanel) { Label(lang.text(.info), systemImage: "sidebar.right") }
                 .help("\(lang.text(.toggleInfo))  (⌘I)")
             SettingsLink { Label(lang.text(.settings), systemImage: "gearshape") }

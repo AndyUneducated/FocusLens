@@ -710,7 +710,7 @@ final class ViewerModel {
         let lang = settings.language
         guard let photo = current else { showToast(lang.text(.nothingToCopy)); return }
         do {
-            let copied = try CopyService.copy(photo, to: settings.copyDestination)
+            let copied = try CopyService.copy(photo, files: settings.copyFiles, to: settings.copyDestination)
             let names = copied.map(\.lastPathComponent).joined(separator: ", ")
             showToast(lang.text(.copiedTo, names, settings.copyDestination.lastPathComponent))
         } catch CopyService.CopyError.destinationIsSourceFolder {
@@ -718,6 +718,78 @@ final class ViewerModel {
         } catch {
             showToast(lang.text(.copyFailed, error.localizedDescription))
         }
+    }
+
+    // MARK: Move to Trash
+
+    /// Where deleted files go. The system Trash, except in end-to-end runs.
+    var trashMover: (URL) throws -> URL = TrashService.systemTrash
+    /// The files of the last photo moved to the Trash, for Undo.
+    private(set) var lastTrashed: [TrashService.Trashed] = []
+    var canUndoDelete: Bool { !lastTrashed.isEmpty }
+
+    /// Moves the photo on screen to the Trash: both files of a merged pair, the one file
+    /// otherwise. The next photo takes its place.
+    func deleteCurrent(confirm: Bool = true) {
+        let lang = settings.language
+        guard let photo = current, let folder else { return }
+        let names = photo.allURLs.map(\.lastPathComponent).joined(separator: ", ")
+        if confirm, settings.confirmDelete {
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = lang.text(.trashConfirmTitle, photo.baseName)
+            alert.informativeText = lang.text(.trashConfirmBody, names)
+            alert.addButton(withTitle: lang.text(.moveToTrash))
+            alert.addButton(withTitle: lang.text(.cancelButton))
+            alert.showsSuppressionButton = true
+            alert.suppressionButton?.title = lang.text(.dontAskAgain)
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+            if alert.suppressionButton?.state == .on { settings.confirmDelete = false }
+        }
+        do {
+            lastTrashed = try TrashService.trash(photo, mover: trashMover)
+        } catch {
+            showToast(lang.text(.trashFailed, error.localizedDescription))
+            return
+        }
+        let place = index
+        relist(folder)
+        guard !photos.isEmpty else {
+            index = 0
+            clearCurrent()
+            showToast(lang.text(.trashedToast, names))
+            return
+        }
+        index = min(place, photos.count - 1)
+        show(index)
+        showToast(lang.text(.trashedToast, names))
+    }
+
+    /// Puts the last deleted photo back where it was and shows it again.
+    func undoDelete() {
+        let lang = settings.language
+        guard !lastTrashed.isEmpty, let folder else { return }
+        do {
+            try TrashService.restore(lastTrashed)
+        } catch {
+            showToast(lang.text(.restoreFailed, error.localizedDescription))
+            return
+        }
+        let restored = lastTrashed.map(\.original)
+        lastTrashed = []
+        relist(folder)
+        guard !photos.isEmpty else { return }
+        let target = restored.compactMap { PhotoLibrary.index(of: $0, in: photos) }.first ?? min(index, photos.count - 1)
+        index = target
+        show(target)
+        showToast(lang.text(.restoredToast, restored.map(\.lastPathComponent).joined(separator: ", ")))
+    }
+
+    /// Reads the folder again after files in it moved.
+    private func relist(_ folder: URL) {
+        photos = PhotoLibrary.photos(from: PhotoLibrary.imageFiles(in: folder), mergePairs: settings.mergePairs, showRAW: settings.pairDisplay == .raw)
+        resetMetadataCache()
+        prefetchQueue.cancelAllOperations()
     }
 
     func chooseCopyDestination() {

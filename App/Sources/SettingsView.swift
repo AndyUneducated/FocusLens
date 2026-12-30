@@ -1,3 +1,4 @@
+import FocusLensKit
 import SwiftUI
 
 /// Settings, one page per kind of decision so no page is long.
@@ -109,6 +110,16 @@ struct SettingsView: View {
                         Button(lang.text(.setChoose)) { model.chooseCopyDestination() }
                     }
                 }
+                Picker(lang.text(.setCopyFiles), selection: $settings.copyFiles) {
+                    Text(lang.text(.setCopyBoth)).tag(PairFiles.both)
+                    Text(lang.text(.setCopyRendered)).tag(PairFiles.rendered)
+                    Text(lang.text(.setCopyRAW)).tag(PairFiles.raw)
+                }
+            } footer: {
+                Text(lang.text(.setCopyFilesHelp)).font(.callout).foregroundStyle(.secondary)
+            }
+            Section {
+                Toggle(lang.text(.setConfirmDelete), isOn: $settings.confirmDelete)
             }
         }
         .formStyle(.grouped)

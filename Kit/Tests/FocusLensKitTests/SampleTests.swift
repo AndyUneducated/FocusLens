@@ -98,6 +98,22 @@ final class SampleTests: XCTestCase {
         XCTAssertEqual(m.focus?.frame, rendered.focus?.frame)
     }
 
+    func testPortraitBackgroundIsNotSharp() throws {
+        // A portrait at f/2.8 in a mall: the person is in focus, the hall behind and the carpet
+        // in front are not. From the developed RAW, noise once made 97 % of it read as sharp.
+        for name in ["DSC01505.ARW", "DSC01505.HIF"] {
+            let full = try XCTUnwrap(ImageLoader.image(of: try sample(name), maxPixel: nil))
+            let map = SharpnessAnalyzer.analyze(try XCTUnwrap(Gray8Buffer(image: full)))
+            let scored = map.values.filter { $0 >= 0 }
+            let sharpShare = Double(scored.filter { $0 >= 0.55 }.count) / Double(max(1, scored.count))
+            print("\(name): sharp share \(sharpShare), soft \(map.softFraction ?? -1)")
+            XCTAssertLessThan(sharpShare, 0.4, "\(name): most of the frame is out of focus")
+            XCTAssertGreaterThan(map.mean(in: CGRect(x: 0.40, y: 0.36, width: 0.22, height: 0.10)) ?? 0, 0.6, "\(name): the person's coat is sharp")
+            XCTAssertLessThan(map.mean(in: CGRect(x: 0.03, y: 0.70, width: 0.30, height: 0.14)) ?? 1, 0.35, "\(name): the carpet in front is soft")
+            XCTAssertLessThan(map.mean(in: CGRect(x: 0.05, y: 0.05, width: 0.55, height: 0.15)) ?? 0, 0.35, "\(name): the ceiling behind is soft")
+        }
+    }
+
     func testDecodingAndAnalysisOnRealFile() throws {
         let url = try sample("DSC01502.HIF")
         XCTAssertNotNil(ImageLoader.embeddedPreview(of: url))

@@ -390,8 +390,10 @@ final class AnalysisTests: XCTestCase {
         XCTAssertLessThan(slightlySoft, sharp - 0.1)
         XCTAssertLessThanOrEqual(soft, slightlySoft)
         XCTAssertLessThan(blurred, 0.3, "a heavily blurred frame must not read as sharp")
-        // The same sharp texture at a third of the contrast scores the same: it is a ratio.
-        XCTAssertEqual(peak(0, contrast: 85), sharp, accuracy: 0.06)
+        // The same sharp texture at half the contrast scores the same: it is a ratio. (Much
+        // fainter than that, a texture of random pixels with no flat area beside it cannot be
+        // told from sensor noise, and rightly gets no verdict.)
+        XCTAssertEqual(peak(0, contrast: 128), sharp, accuracy: 0.06)
     }
 
     func testFlatAreasAreUnknownNotBlurred() {
@@ -405,6 +407,36 @@ final class AnalysisTests: XCTestCase {
         let region = map.sharpestRegion()!
         XCTAssertGreaterThanOrEqual(region.minX, 0.4)
         XCTAssertNotNil(map.overlayImage())
+    }
+
+    func testBlurredBackgroundWithSensorNoiseIsNotSharp() {
+        // A portrait in miniature: a crisp subject on the left, an out-of-focus background on
+        // the right, and sensor noise over all of it that grows with brightness. The noise is as
+        // fine as real detail; it once made such a background read as sharp.
+        let w = 768, h = 512
+        let sharp = Self.texture(width: w, height: h, blurPasses: 0, contrast: 200)
+        let blurred = Self.texture(width: w, height: h, blurPasses: 12, contrast: 255)
+        var seed: UInt32 = 7
+        func noise(_ level: UInt8) -> Int {
+            // About ±3 levels in the dark, ±6 in the bright.
+            let amplitude = 3 + Int(level) / 80
+            var sum = 0
+            for _ in 0..<4 { seed = seed &* 1_664_525 &+ 1_013_904_223; sum += Int(seed >> 24) }
+            return (sum - 510) * amplitude / 255
+        }
+        var px = [UInt8](repeating: 0, count: w * h)
+        for y in 0..<h { for x in 0..<w {
+            let base = x < w / 2 ? sharp[y * w + x] : blurred[y * w + x]
+            px[y * w + x] = UInt8(max(0, min(255, Int(base) + noise(base))))
+        } }
+        let map = SharpnessAnalyzer.analyze(Gray8Buffer(width: w, height: h, pixels: px))
+        let subject = map.mean(in: CGRect(x: 0.05, y: 0.1, width: 0.38, height: 0.8))
+        XCTAssertGreaterThan(subject ?? 0, 0.6, "the subject reads as sharp")
+        let background = map.mean(in: CGRect(x: 0.57, y: 0.1, width: 0.38, height: 0.8))
+        XCTAssertLessThan(background ?? 0, SharpnessMap.softThreshold, "a blurred background is soft (or has no verdict), noise or not")
+        var sharpCells = 0
+        for row in 0..<map.rows { for col in (map.columns / 2 + 1)..<map.columns where map.values[row * map.columns + col] >= 0.55 { sharpCells += 1 } }
+        XCTAssertEqual(sharpCells, 0, "no cell of the background is marked sharp")
     }
 
     func testNoiseAloneIsNotSharp() {
@@ -528,6 +560,78 @@ final class AnalysisTests: XCTestCase {
         XCTAssertThrowsError(try CopyService.copy(PhotoItem(displayURL: missing, rawCompanionURL: raw), to: dest))
         XCTAssertEqual(try fm.contentsOfDirectory(atPath: dest.path), [], "no half pair is left in the destination")
         XCTAssertTrue(fm.fileExists(atPath: raw.path), "the source is untouched")
+    }
+
+    func testCopyTakesOnlyTheChosenFileOfAPair() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("focuslens-copy-\(UUID().uuidString)")
+        let source = root.appendingPathComponent("src")
+        try fm.createDirectory(at: source, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+        let raw = source.appendingPathComponent("A.ARW"), hif = source.appendingPathComponent("A.HIF"), single = source.appendingPathComponent("B.HEIC")
+        for url in [raw, hif, single] { try Data(url.lastPathComponent.utf8).write(to: url) }
+        func names(_ files: PairFiles, _ photo: PhotoItem) throws -> [String] {
+            let dest = root.appendingPathComponent(files.rawValue + photo.baseName + (photo.displayURL == raw ? "r" : "h"))
+            return try CopyService.copy(photo, files: files, to: dest).map(\.lastPathComponent).sorted()
+        }
+        // The same choice whichever file of the pair is on screen.
+        for pair in [PhotoItem(displayURL: hif, rawCompanionURL: raw), PhotoItem(displayURL: raw, renderedCompanionURL: hif)] {
+            XCTAssertEqual(try names(.both, pair), ["A.ARW", "A.HIF"])
+            XCTAssertEqual(try names(.rendered, pair), ["A.HIF"])
+            XCTAssertEqual(try names(.raw, pair), ["A.ARW"])
+        }
+        // A photo that is one file is copied whatever the choice.
+        XCTAssertEqual(try names(.raw, PhotoItem(displayURL: single)), ["B.HEIC"])
+        XCTAssertEqual(try names(.rendered, PhotoItem(displayURL: raw)), ["A.ARW"])
+    }
+
+    /// A stand-in for the Trash: moves files into a folder of the test's own.
+    private func mover(into trash: URL, failingOn bad: String? = nil) -> (URL) throws -> URL {
+        { url in
+            if url.lastPathComponent == bad { throw CocoaError(.fileWriteNoPermission) }
+            try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
+            let target = trash.appendingPathComponent(url.lastPathComponent)
+            try FileManager.default.moveItem(at: url, to: target)
+            return target
+        }
+    }
+
+    func testTrashMovesEveryFileOfThePhotoAndRestoreBringsThemBack() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("focuslens-trash-\(UUID().uuidString)")
+        let source = root.appendingPathComponent("src"), trash = root.appendingPathComponent("trash")
+        try fm.createDirectory(at: source, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+        let raw = source.appendingPathComponent("A.ARW"), hif = source.appendingPathComponent("A.HIF"), other = source.appendingPathComponent("B.HIF")
+        for url in [raw, hif, other] { try Data(url.lastPathComponent.utf8).write(to: url) }
+
+        // A merged pair: both files go.
+        let moved = try TrashService.trash(PhotoItem(displayURL: raw, renderedCompanionURL: hif), mover: mover(into: trash))
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: source.path), ["B.HIF"], "only the pair is gone")
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: trash.path).sorted(), ["A.ARW", "A.HIF"])
+        try TrashService.restore(moved)
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: source.path).sorted(), ["A.ARW", "A.HIF", "B.HIF"])
+        XCTAssertEqual(try Data(contentsOf: raw), Data("A.ARW".utf8), "the file comes back unchanged")
+
+        // Not merged: only the file on screen goes.
+        let single = try TrashService.trash(PhotoItem(displayURL: hif), mover: mover(into: trash))
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: source.path).sorted(), ["A.ARW", "B.HIF"])
+        // Something took its place meanwhile: putting it back must not overwrite that.
+        try Data("new".utf8).write(to: hif)
+        XCTAssertThrowsError(try TrashService.restore(single))
+        XCTAssertEqual(try Data(contentsOf: hif), Data("new".utf8))
+    }
+
+    func testTrashPutsTheFirstFileBackWhenTheSecondFails() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("focuslens-trash-\(UUID().uuidString)")
+        let source = root.appendingPathComponent("src"), trash = root.appendingPathComponent("trash")
+        try fm.createDirectory(at: source, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+        let raw = source.appendingPathComponent("A.ARW"), hif = source.appendingPathComponent("A.HIF")
+        for url in [raw, hif] { try Data(url.lastPathComponent.utf8).write(to: url) }
+        XCTAssertThrowsError(try TrashService.trash(PhotoItem(displayURL: raw, renderedCompanionURL: hif), mover: mover(into: trash, failingOn: "A.HIF")))
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: source.path).sorted(), ["A.ARW", "A.HIF"], "half a pair is not left in the Trash")
     }
 
     func testResamplingKeepsTransparency() throws {

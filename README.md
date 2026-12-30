@@ -71,18 +71,22 @@ quickly, which ones are sharp, focused where you meant, and exposed within what 
 **Analysis overlays**
 - **Focus Point**: the exact frame on Sony cameras (decoded from the maker note), an approximate
   area for iPhones and other cameras that only record a subject area
-- **Sharp Areas**: where the picture holds pixel-level detail; textureless areas are reported as
-  *unknown*, never as blurred
+- **Sharp Areas**: where the edges are crisp; an out-of-focus background is not marked, however
+  noisy the file, and textureless areas are reported as *unknown*, never as blurred
 - **Soft Areas**: the opposite view, what is out of focus or blurred, with a verdict on whether
   the focus point itself is sharp
 - **Highlights / Shadows**: what is clipped in the file, and, when a RAW file is present, what is
   truly lost on the sensor
 
 **Safe by construction**
-- Never modifies, moves, renames or deletes a photo, and writes nothing next to your photos: no
-  sidecars, no thumbnails, no cache folder. All caches live in memory
+- Never changes the contents of a photo, never renames one, and writes nothing next to your
+  photos: no sidecars, no thumbnails, no cache folder. All caches live in memory
 - **Copy To** is the only action that writes files, and only new files in the folder you choose;
-  it never overwrites
+  it never overwrites. For a RAW + HEIF pair, Settings chooses whether it copies both files, only
+  the HEIF / JPEG, or only the RAW
+- **Move to Trash** is the only action that moves a photo, and only when you ask: it asks first,
+  moves both files of a merged pair (or the one file when pairs are not merged) to the system
+  Trash, and `⌘Z` puts them back. Nothing is ever deleted for good
 
 <table>
 <tr>
@@ -227,9 +231,11 @@ stateDiagram-v2
 ### Sharpness
 
 A contrast measure cannot tell a sharp dim fabric from a blurred bright sign, so FocusLens does
-not use one. It compares detail energy at two scales and scores the ratio, which is independent of
-contrast. Sensor noise is estimated from the flattest part of the frame and removed, and cells with
-no texture are reported as unknown.
+not use one. For every cell it compares the steepest brightness steps with the cell's own contrast:
+a crisp edge crosses its whole contrast within a pixel or two, a blurred one spreads it over many.
+Sensor noise, which is as fine as real detail, is measured per brightness and taken out, large
+photos are measured at half size, and a cell whose contrast does not stand clear of its noise gets
+no verdict. That is what keeps a smooth, noisy, out-of-focus background from reading as sharp.
 
 <img src="docs/design/sharpness-method.svg" alt="Sharpness method and calibration">
 
@@ -292,6 +298,7 @@ Moving to a neighbouring photo is served from the prefetch cache and paints in t
 | `⇧⌘C` | Copy To | `⇧⌘R` | Show in Finder |
 | `⌘O` | Open… | `⌘,` | Settings |
 | `⌘+` `⌘−` | Zoom in / out | `⌘0` | Fit the window |
+| `⌘⌫` | Move to Trash | `⌘Z` | Put the last deleted photo back |
 
 The mouse wheel zooms around the pointer by default. Settings can change it to move to the previous
 or next photo, or to do nothing. Pinch and `⌘`-scroll always zoom, double-click toggles 100% at the
@@ -344,6 +351,7 @@ asserts on both. Scenarios:
 | `analysis` | Sharpness map at full resolution, sensor-level clipping from RAW |
 | `keyboard` | Real key events through the menu shortcuts |
 | `scroll` | Real wheel events in each of the three mouse-wheel modes |
+| `delete` | Move to Trash and Undo on copies in a temporary folder (pairs and single files), and which files Copy To takes |
 | `zoom` | The wheel notch by notch from fit through 100% to the 800% limit and back, the toolbar zoom control, keeping the zoom between photos |
 | `fidelity` | The pixels the window really shows against a reference rendering of the file, at fit, at a wheel-zoomed size and at 100% |
 | `speed` | Cold-open timings per format, instant prefetched neighbours, rapid key presses |

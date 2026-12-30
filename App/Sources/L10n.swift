@@ -35,6 +35,8 @@ enum L: CaseIterable {
     // Empty state and menus
     case cannotDecode, emptyTitle, emptyHint, openFile, openMenu, viewMenu, goMenu, toggleFilmstrip, toggleInfo, zoomToFit, zoomActual
     case copiedTo, copyFailed, copySameFolder, nothingToCopy
+    case moveToTrash, trashConfirmTitle, trashConfirmBody, cancelButton, dontAskAgain, trashedToast, trashFailed, undoTrash, restoredToast, restoreFailed
+    case setCopyFiles, setCopyBoth, setCopyRendered, setCopyRAW, setCopyFilesHelp, setConfirmDelete
     // Settings
     case setGeneral, setPanel, setPanelMode, setDocked, setFloating, setFilmstrip, setShowPanel, setMergePairs, setMergePairsHelp
     case setScroll, setScrollNone, setScrollZoom, setScrollNavigate, setScrollHelp
@@ -177,6 +179,22 @@ enum L: CaseIterable {
         case .zoomToFit: return "Zoom to Fit"
         case .zoomActual: return "Actual Size"
         case .copiedTo: return "Copied %1$@ to %2$@"
+        case .moveToTrash: return "Move to Trash"
+        case .trashConfirmTitle: return "Move “%@” to the Trash?"
+        case .trashConfirmBody: return "%@ will be moved to the Trash. You can put it back with Undo (⌘Z) or from the Trash."
+        case .cancelButton: return "Cancel"
+        case .dontAskAgain: return "Don't ask again"
+        case .trashedToast: return "Moved to Trash: %@  ·  ⌘Z to undo"
+        case .trashFailed: return "Could not move to Trash: %@"
+        case .undoTrash: return "Undo Move to Trash"
+        case .restoredToast: return "Put back: %@"
+        case .restoreFailed: return "Could not put back: %@"
+        case .setCopyFiles: return "From a RAW + HEIF pair, copy"
+        case .setCopyBoth: return "Both files"
+        case .setCopyRendered: return "Only the HEIF / JPEG"
+        case .setCopyRAW: return "Only the RAW"
+        case .setCopyFilesHelp: return "Applies to a merged pair. A photo that is a single file is always copied as it is."
+        case .setConfirmDelete: return "Ask before moving a photo to the Trash"
         case .copyFailed: return "Copy failed: %@"
         case .copySameFolder: return "The destination is the photo's own folder. Choose another folder in Settings."
         case .nothingToCopy: return "No photo to copy"
@@ -363,6 +381,22 @@ enum L: CaseIterable {
         case .zoomToFit: return "适应窗口"
         case .zoomActual: return "实际大小"
         case .copiedTo: return "已将 %1$@ 复制到 %2$@"
+        case .moveToTrash: return "移到废纸篓"
+        case .trashConfirmTitle: return "要把“%@”移到废纸篓吗？"
+        case .trashConfirmBody: return "%@ 将被移到废纸篓。可以用撤销（⌘Z）或从废纸篓里放回原处。"
+        case .cancelButton: return "取消"
+        case .dontAskAgain: return "不再询问"
+        case .trashedToast: return "已移到废纸篓：%@  ·  ⌘Z 撤销"
+        case .trashFailed: return "无法移到废纸篓：%@"
+        case .undoTrash: return "撤销移到废纸篓"
+        case .restoredToast: return "已放回：%@"
+        case .restoreFailed: return "无法放回：%@"
+        case .setCopyFiles: return "RAW + HEIF 合并的照片，复制"
+        case .setCopyBoth: return "两个文件"
+        case .setCopyRendered: return "只复制 HEIF / JPEG"
+        case .setCopyRAW: return "只复制 RAW"
+        case .setCopyFilesHelp: return "只对合并的成对照片生效。单个文件的照片总是原样复制。"
+        case .setConfirmDelete: return "移到废纸篓前先询问"
         case .copyFailed: return "复制失败：%@"
         case .copySameFolder: return "目标文件夹就是照片所在的文件夹，请在设置中选择其他文件夹。"
         case .nothingToCopy: return "没有可复制的照片"

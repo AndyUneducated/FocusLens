@@ -1,7 +1,8 @@
 import Foundation
 
 /// Copies a photo's files into a destination folder. The only code in FocusLens that writes
-/// files, and it only ever writes new files inside the destination the user chose.
+/// files, and it only ever writes new files inside the destination the user chose. (The only
+/// other code that touches the user's files is `TrashService`, which moves them to the Trash.)
 public enum CopyService {
     public enum CopyError: Error, Equatable {
         case destinationIsSourceFolder
@@ -13,8 +14,8 @@ public enum CopyService {
     /// Existing files are never overwritten: a clash gets " 2", " 3", … appended. Files of one
     /// photo keep a common base name, so a RAW + rendered pair still pairs up after the copy.
     @discardableResult
-    public static func copy(_ photo: PhotoItem, to destination: URL, fileManager: FileManager = .default) throws -> [URL] {
-        let sources = photo.allURLs
+    public static func copy(_ photo: PhotoItem, files: PairFiles = .both, to destination: URL, fileManager: FileManager = .default) throws -> [URL] {
+        let sources = photo.urls(for: files)
         guard let first = sources.first else { return [] }
         let sourceFolder = first.deletingLastPathComponent()
         if isSameFolder(destination, sourceFolder) { throw CopyError.destinationIsSourceFolder }

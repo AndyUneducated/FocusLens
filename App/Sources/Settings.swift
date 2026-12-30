@@ -1,3 +1,4 @@
+import FocusLensKit
 import Foundation
 import Observation
 
@@ -82,6 +83,10 @@ final class Settings {
     /// Show HDR photos with their highlights above SDR white, on displays that can.
     var showHDR: Bool { didSet { defaults.set(showHDR, forKey: "showHDR") } }
     var scrollMode: ScrollMode { didSet { defaults.set(scrollMode.rawValue, forKey: "scrollMode") } }
+    /// Which files of a merged pair Copy To takes.
+    var copyFiles: PairFiles { didSet { defaults.set(copyFiles.rawValue, forKey: "copyFiles") } }
+    /// Ask before moving a photo to the Trash.
+    var confirmDelete: Bool { didSet { defaults.set(confirmDelete, forKey: "confirmDelete") } }
     var photoChangeZoom: PhotoChangeZoom { didSet { defaults.set(photoChangeZoom.rawValue, forKey: "photoChangeZoom") } }
     /// The Settings page in front; not remembered between launches.
     var settingsTab: SettingsTab = .photos
@@ -108,6 +113,8 @@ final class Settings {
         mergePairs = defaults.object(forKey: "mergePairs") as? Bool ?? true
         showHDR = defaults.object(forKey: "showHDR") as? Bool ?? true
         scrollMode = ScrollMode(rawValue: defaults.string(forKey: "scrollMode") ?? "") ?? .zoom
+        copyFiles = PairFiles(rawValue: defaults.string(forKey: "copyFiles") ?? "") ?? .both
+        confirmDelete = defaults.object(forKey: "confirmDelete") as? Bool ?? true
         photoChangeZoom = PhotoChangeZoom(rawValue: defaults.string(forKey: "photoChangeZoom") ?? "") ?? .fit
         pairDisplay = PairDisplay(rawValue: defaults.string(forKey: "pairDisplay") ?? "") ?? .raw
         mapLook = MapLook(rawValue: defaults.string(forKey: "mapLook") ?? "") ?? .satellite

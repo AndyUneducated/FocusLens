@@ -18,6 +18,17 @@ public struct PhotoItem: Identifiable, Hashable, Sendable {
         return [displayURL]
     }
     public var isPair: Bool { rawCompanionURL != nil || renderedCompanionURL != nil }
+
+    /// The files of the shot that a copy should take. A single file is always itself; the
+    /// choice only applies to a merged pair.
+    public func urls(for files: PairFiles) -> [URL] {
+        guard isPair else { return [displayURL] }
+        switch files {
+        case .both: return allURLs
+        case .raw: return [rawCompanionURL ?? displayURL]
+        case .rendered: return [renderedCompanionURL ?? displayURL]
+        }
+    }
     /// Name without extension, used as the window title.
     public var baseName: String { displayURL.deletingPathExtension().lastPathComponent }
 
@@ -32,6 +43,16 @@ public struct PhotoItem: Identifiable, Hashable, Sendable {
         self.rawCompanionURL = rawCompanionURL
         self.renderedCompanionURL = renderedCompanionURL
     }
+}
+
+/// Which files of a merged RAW + rendered pair an action takes.
+public enum PairFiles: String, CaseIterable, Identifiable, Sendable {
+    case both
+    /// Only the camera's own HEIF or JPEG.
+    case rendered
+    /// Only the RAW file.
+    case raw
+    public var id: String { rawValue }
 }
 
 /// Lists the photos of a folder. Strictly read-only: it never creates, changes or deletes anything.

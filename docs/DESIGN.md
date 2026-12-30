@@ -41,6 +41,10 @@ Things that would make FocusLens a failure even if every feature worked:
 - **Changing a photo, or leaving anything behind in a photo folder.** No sidecars, no thumbnail
   databases, no cache folders, no changed modification dates. This is enforced by tests that
   fingerprint the photo folder before and after browsing it and before and after Copy To.
+- **Losing a photo.** Move to Trash was added at the user's request (version 1.4.0) as the one
+  action that moves a photo. It never deletes for good: it asks first, uses the system Trash,
+  moves both files of a merged pair together or neither, and can be undone. Its tests run on
+  copies in a temporary folder with a stand-in for the Trash.
 - **Claiming more than the data supports.** An approximate focus area must not be drawn like an
   exact focus frame. A textureless area must not be called blurred. A file without RAW data must
   not be told which highlights are recoverable.
@@ -70,10 +74,13 @@ Two later decisions refined the chosen approach:
   saturation level differs per channel and cannot be read off reliably. LibRaw exposes the
   undemosaiced values and the saturation level, so it is vendored (79 source files, no further
   dependencies) and used for that one purpose. ImageIO still does all display decoding.
-- **Multi-scale sharpness instead of contrast.** The first implementation scored local Laplacian
-  energy. On real photos it lit up bright signs and ignored everything else, because it measured
-  contrast. It was replaced by a ratio of detail energy at two scales, calibrated by blurring real
-  files by known amounts (see below).
+- **Edge steepness instead of contrast or energy ratios.** The first implementation scored local
+  Laplacian energy. On real photos it lit up bright signs and ignored everything else, because it
+  measured contrast. The second took the ratio of detail energy at two scales. It was independent
+  of contrast, but not of noise: on a portrait developed from RAW, the noise left in the bright,
+  smooth, out-of-focus background read as fine detail and 97% of the frame came out sharp. The
+  third and current measure is how steep the edges are for their contrast, with noise measured
+  per brightness and removed (see below).
 
 ## Architecture
 
@@ -258,33 +265,34 @@ rectangle and labelled approximate.
 
 ### Sharpness
 
-For every 32 × 32 pixel cell of the full-resolution luminance:
+For every 32 × 32 pixel cell of the luminance (photos 6000 pixels or longer on a side are measured
+at half size, where noise is a quarter as strong and real edges are still one or two pixels wide):
 
-- `E1`: mean squared 3 × 3 Laplacian at pixel scale.
-- `E4`: the same after two 2 × 2 box reductions.
-- Noise: the 10th percentile of `E1` across the frame approximates pure noise energy. It is
-  subtracted from `E1`, and one sixteenth of it from `E4` (averaging 4 × 4 pixels divides noise
-  variance by 16).
-- Texture gate: if `E4` does not rise clearly above its noise share, the cell is *unknown*.
-- Score: `E1 / E4` mapped on a logarithmic scale spanning a factor of 8. The top of the scale
-  follows the best detail in the frame but is bounded to 0.10–0.40, so a frame with nothing sharp
-  cannot promote its blur to "sharp".
+- `G`: the 97th percentile of the gradient magnitude (central differences), the steepest steps.
+- `C`: the brightness range of the cell, 2nd to 98th percentile.
+- Noise `σ`: the mean squared Laplacian of pure noise is 20σ². For each of 16 brightness bands the
+  flattest tenth of the cells shows what noise alone contributes, because noise grows with light.
+  It is capped at 6 levels so that a frame with no flat area cannot pass its texture off as noise.
+- No verdict: if `C` is not above `max(12, 10σ)`, the cell is *unknown*.
+- Steepness: `√(G² − (3.7σ)²) / C`. A crisp edge gives about 1, an edge spread over eight pixels
+  about 0.25.
+- Score: steepness mapped linearly from 0.25 to the best detail in the frame (95th percentile,
+  bounded to 0.6–1.0, so a frame with nothing sharp cannot promote its blur to "sharp").
 
-Calibration, measured on the textured cells of real files blurred by a Gaussian of known σ:
-
-| | as shot | σ 0.7 | σ 1.0 | σ 1.5 | σ 2.5 |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| iPhone HEIC, `E1 / E4` | 0.086 | 0.037 | 0.025 | 0.015 | 0.010 |
-| Sony 60 MP HEIF, `E1 / E4` | 0.24–0.36 | | | 0.015–0.06 | |
+Checked on a real f/2.8 portrait (`DSC01505`, person in focus, hall behind and carpet in front out
+of focus): the share of scored cells marked sharp went from 97% to 22% from the developed RAW and
+from 77% to 19% from the camera's HEIF; the person's head and coat are marked, the hall and the
+carpet are soft. At 100% the shoes and the hem of the coat really are softer than the face, and
+the map says so.
 
 The Soft Areas overlay draws the same map from the other end: textured cells scoring below 0.35
 are tinted, more strongly the lower they score, and the info panel states whether the focus frame
 itself is sharp (0.55 and above), slightly soft, or soft. Cells without texture are never called
 soft.
 
-Known limits: a uniformly textured frame has no flat area to learn the noise level from, so its
-scores read a little low; in-camera sharpening and noise reduction shift the absolute ratio, which
-is why the scale adapts per frame.
+Known limits: out-of-focus point lights form discs with crisp rims, which are marked sharp; a
+texture of random pixels fainter than the noise cap cannot be told from noise and gets no verdict;
+measuring large photos at half size makes the map less sensitive to blur of a pixel or two.
 
 ### Clipping
 

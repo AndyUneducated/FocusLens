@@ -26,11 +26,17 @@ struct FocusLensApp: App {
                 Button(lang.text(.openMenu)) { model.showOpenPanel() }.keyboardShortcut("o")
                 Button(lang.text(.copyTo)) { model.copyCurrent() }.keyboardShortcut("c", modifiers: [.command, .shift])
                     .disabled(model.current == nil)
+                Button(lang.text(.moveToTrash)) { model.deleteCurrent() }.keyboardShortcut(.delete, modifiers: .command)
+                    .disabled(model.current == nil)
                 Button(lang.text(.showInFinder)) {
                     if let urls = model.current?.allURLs { NSWorkspace.shared.activateFileViewerSelecting(urls) }
                 }
                 .keyboardShortcut("r", modifiers: [.command, .shift])
                 .disabled(model.current == nil)
+            }
+            CommandGroup(replacing: .undoRedo) {
+                Button(lang.text(.undoTrash)) { model.undoDelete() }.keyboardShortcut("z", modifiers: .command)
+                    .disabled(!model.canUndoDelete)
             }
             CommandMenu(lang.text(.goMenu)) {
                 Button(lang.text(.previous)) { model.previous() }.keyboardShortcut(.leftArrow, modifiers: [])

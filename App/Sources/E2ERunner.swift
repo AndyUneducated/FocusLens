@@ -55,6 +55,8 @@ enum E2ERunner {
                 case "first": model.first()
                 case "last": model.last()
                 case "copy": model.copyCurrent()
+                case "delete": model.deleteCurrent(confirm: false)
+                case "undoDelete": model.undoDelete()
                 case "regroup": model.regroup()
                 case "resetLayout": model.settings.resetPanelLayout()
                 default: throw ScriptError(description: "unknown action \(action)")
@@ -73,6 +75,19 @@ enum E2ERunner {
                     default: throw ScriptError(description: "unknown flag \(key)")
                     }
                 }
+            } else if let folder = step["trashFolder"] as? String {
+                // Deleted files go to this folder, not to the user's Trash.
+                let trash = URL(fileURLWithPath: folder, isDirectory: true)
+                model.trashMover = { url in
+                    try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
+                    var target = trash.appendingPathComponent(url.lastPathComponent), n = 1
+                    while FileManager.default.fileExists(atPath: target.path) {
+                        n += 1
+                        target = trash.appendingPathComponent("\(n) \(url.lastPathComponent)")
+                    }
+                    try FileManager.default.moveItem(at: url, to: target)
+                    return target
+                }
             } else if let zoom = step["zoom"] {
                 // What the toolbar's zoom control does: "fit", "in", "out", or a percentage.
                 switch zoom as? String {
@@ -85,6 +100,12 @@ enum E2ERunner {
                 }
                 try await Task.sleep(for: .milliseconds(80))
             } else if let on = step["zoomPopover"] as? Bool {
+                // A popover only opens from the key window of the active app.
+                if on {
+                    NSApp.activate(ignoringOtherApps: true)
+                    viewerWindow?.makeKeyAndOrderFront(nil)
+                    try await Task.sleep(for: .milliseconds(200))
+                }
                 model.zoomPopoverOpen = on
                 try await Task.sleep(for: .milliseconds(700))
             } else if let path = step["snapshotPopover"] as? String {
@@ -95,8 +116,12 @@ enum E2ERunner {
                         ?? NSApp.windows.first { $0.isVisible && $0 !== viewerWindow && String(describing: type(of: $0)).contains("Popover") }
                     if popover == nil { try await Task.sleep(for: .milliseconds(100)) }
                 }
+                // macOS closes a popover at once when its app is not in front, which a test run
+                // cannot force while someone is using another app. Then there is nothing to
+                // picture, and the harness reports the step as skipped.
+                if popover == nil, !NSApp.isActive { continue }
                 guard let popover else {
-                    throw ScriptError(description: "no popover is open; windows: \(NSApp.windows.filter(\.isVisible).map { String(describing: type(of: $0)) })")
+                    throw ScriptError(description: "no popover is open (app active: \(NSApp.isActive), window key: \(viewerWindow?.isKeyWindow ?? false), flag: \(model.zoomPopoverOpen)); windows: \(NSApp.windows.filter(\.isVisible).map { String(describing: type(of: $0)) })")
                 }
                 try snapshot(window: popover, to: path)
             } else if let values = step["setting"] as? [String: Any] {
@@ -112,6 +137,7 @@ enum E2ERunner {
                     case "photoChangeZoom": model.settings.photoChangeZoom = PhotoChangeZoom(rawValue: value as? String ?? "") ?? .fit
                     case "scrollMode": model.settings.scrollMode = ScrollMode(rawValue: value as? String ?? "") ?? .zoom
                     case "language": model.settings.language = AppLanguage(rawValue: value as? String ?? "") ?? .system
+                    case "copyFiles": model.settings.copyFiles = PairFiles(rawValue: value as? String ?? "") ?? .both
                     case "copyDestination": model.settings.copyDestinationPath = (value as? String ?? "") as String
                     case "collapsed":
                         model.settings.collapsedSections = Set((value as? [String] ?? []).compactMap(PanelSection.init(rawValue:)))
@@ -380,6 +406,7 @@ enum E2ERunner {
                              "skippedForMemory": model.focus.memorySkipCount, "pressureEvents": model.memoryPressureEvents,
                              "paused": model.focus.isPaused]
         if let toast = model.toast { s["toast"] = toast }
+        s["canUndoDelete"] = model.canUndoDelete
         if let m = model.metadata {
             var d: [String: Any] = [:]
             if let c = m.capture.local { d["captureTime"] = Format.dateTime(c) }
