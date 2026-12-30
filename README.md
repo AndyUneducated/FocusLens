@@ -309,7 +309,7 @@ keep the zoom and go to each photo's focus point.
 
 ## Download
 
-Get `FocusLens-1.3.0.zip` from the [latest release](https://github.com/AndyUneducated/FocusLens/releases/latest),
+Get `FocusLens-1.4.0.zip` from the [latest release](https://github.com/AndyUneducated/FocusLens/releases/latest),
 unzip it and move FocusLens to Applications. It needs macOS 15 or later on an Apple silicon Mac.
 
 The app is not notarized by Apple, so macOS blocks the first launch. Open it once, then go to
