@@ -102,7 +102,10 @@ final class SampleTests: XCTestCase {
         // A portrait at f/2.8 in a mall: the person is in focus, the hall behind and the carpet
         // in front are not. From the developed RAW, noise once made 97 % of it read as sharp.
         for name in ["DSC01505.ARW", "DSC01505.HIF"] {
-            let full = try XCTUnwrap(ImageLoader.image(of: try sample(name), maxPixel: nil))
+            // Resolved on its own line: inside XCTUnwrap, a missing sample would count as a
+            // failure, not as a skipped test.
+            let url = try sample(name)
+            let full = try XCTUnwrap(ImageLoader.image(of: url, maxPixel: nil))
             let map = SharpnessAnalyzer.analyze(try XCTUnwrap(Gray8Buffer(image: full)))
             let scored = map.values.filter { $0 >= 0 }
             let sharpShare = Double(scored.filter { $0 >= 0.55 }.count) / Double(max(1, scored.count))
