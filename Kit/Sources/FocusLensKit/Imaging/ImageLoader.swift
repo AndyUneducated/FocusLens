@@ -77,7 +77,9 @@ public enum ImageLoader {
         let deep = image.bitsPerComponent > 8 || isHDR(image)
         var space = image.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!
         if space.model != .rgb || !space.supportsOutput { space = CGColorSpace(name: CGColorSpace.displayP3)! }
-        var info = CGImageAlphaInfo.noneSkipLast.rawValue
+        // Keep transparency when the picture has it, so a PNG looks the same at every size.
+        let opaque = [.none, .noneSkipFirst, .noneSkipLast].contains(image.alphaInfo)
+        var info = (opaque ? CGImageAlphaInfo.noneSkipLast : CGImageAlphaInfo.premultipliedLast).rawValue
         if deep { info |= CGBitmapInfo.byteOrder16Little.rawValue }
         guard let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: deep ? 16 : 8,
                                   bytesPerRow: 0, space: space, bitmapInfo: info) else { return nil }

@@ -83,6 +83,21 @@ final class SampleTests: XCTestCase {
         XCTAssertEqual(m.image.bitDepth, 10)
     }
 
+    /// The default: the RAW of a pair is on screen. Same shot, same two files, same facts, but
+    /// bit depth and profile describe the RAW being looked at.
+    func testPairShowingItsRAWKeepsTheFactsAndDescribesTheRAW() throws {
+        let hif = try sample("DSC01502.HIF"), raw = try sample("DSC01502.ARW")
+        let rendered = MetadataRegistry.standard.read(PhotoItem(displayURL: hif, rawCompanionURL: raw))
+        let m = MetadataRegistry.standard.read(PhotoItem(displayURL: raw, renderedCompanionURL: hif))
+        XCTAssertTrue(m.image.isRAW)
+        XCTAssertEqual(m.files.map(\.format), ["ARW", "HIF"])
+        XCTAssertEqual(m.image.bitDepth, 16)
+        XCTAssertEqual(m.capture.utcOffsetSeconds, rendered.capture.utcOffsetSeconds)
+        XCTAssertEqual(m.capture.local, rendered.capture.local)
+        XCTAssertEqual(m.exposure.shutterSeconds, rendered.exposure.shutterSeconds)
+        XCTAssertEqual(m.focus?.frame, rendered.focus?.frame)
+    }
+
     func testDecodingAndAnalysisOnRealFile() throws {
         let url = try sample("DSC01502.HIF")
         XCTAssertNotNil(ImageLoader.embeddedPreview(of: url))
@@ -92,7 +107,11 @@ final class SampleTests: XCTestCase {
         let histogram = Histogram(buffer: buffer)
         XCTAssertEqual(histogram.luma.reduce(0, +), buffer.width * buffer.height)
         let clipping = ClippingAnalyzer.analyze(buffer)
-        XCTAssertLessThanOrEqual(clipping.highlightFraction + clipping.shadowFraction, 1)
+        // A night street: both ends are clipped somewhere, neither end is most of the frame.
+        XCTAssertGreaterThan(clipping.highlightFraction, 0.005)
+        XCTAssertLessThan(clipping.highlightFraction, 0.3)
+        XCTAssertGreaterThan(clipping.shadowFraction, 0.01)
+        XCTAssertLessThan(clipping.shadowFraction, 0.8)
         let full = try XCTUnwrap(ImageLoader.image(of: url, maxPixel: nil))
         let started = Date()
         let map = SharpnessAnalyzer.analyze(try XCTUnwrap(Gray8Buffer(image: full)))

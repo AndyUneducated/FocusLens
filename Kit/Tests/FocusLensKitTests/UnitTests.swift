@@ -492,4 +492,54 @@ final class AnalysisTests: XCTestCase {
             XCTAssertEqual(PhotoLibrary.index(of: files[1], in: items), 0)
         }
     }
+
+    // MARK: Audit regressions
+
+    func testExifDateRejectsImpossibleDates() {
+        XCTAssertNil(ExifDate.components(from: "0000:00:00 00:00:00"), "the camera's way of writing 'not set'")
+        XCTAssertNil(ExifDate.components(from: "2026:00:00 00:00:00"))
+        XCTAssertNil(ExifDate.components(from: "2026:13:01 10:00:00"))
+        XCTAssertNil(ExifDate.components(from: "2026:12:32 10:00:00"))
+        XCTAssertNil(ExifDate.components(from: "2026:12:22 25:00:00"))
+        XCTAssertEqual(ExifDate.components(from: "2026:12:22 22:43:56")?.day, 22)
+        XCTAssertEqual(ExifDate.components(from: "2026-12-22")?.month, 12)
+    }
+
+    func testTIFFReaderRefusesAbsurdValueCounts() throws {
+        var data = Data(count: 1_000_000)
+        data.replaceSubrange(0..<4, with: [0x49, 0x49, 0x2A, 0x00]) // little-endian TIFF header
+        let reader = try XCTUnwrap(TIFFReader(data: data))
+        let huge = TIFFReader.Entry(tag: 0x2027, type: 1, count: 900_000, valueOffset: 0)
+        XCTAssertTrue(reader.uints(huge).isEmpty)
+        XCTAssertTrue(reader.bytes(huge).isEmpty)
+        let sane = TIFFReader.Entry(tag: 0x2027, type: 3, count: 4, valueOffset: 16)
+        XCTAssertEqual(reader.uints(sane), [0, 0, 0, 0])
+    }
+
+    func testFailedPairCopyLeavesNothingBehind() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("focuslens-copy-\(UUID().uuidString)")
+        let source = root.appendingPathComponent("src"), dest = root.appendingPathComponent("dest")
+        try fm.createDirectory(at: source, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+        let raw = source.appendingPathComponent("A.ARW"), missing = source.appendingPathComponent("A.HIF")
+        try Data("raw".utf8).write(to: raw)
+        // The second file of the pair does not exist, so its copy fails after the first succeeded.
+        XCTAssertThrowsError(try CopyService.copy(PhotoItem(displayURL: missing, rawCompanionURL: raw), to: dest))
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: dest.path), [], "no half pair is left in the destination")
+        XCTAssertTrue(fm.fileExists(atPath: raw.path), "the source is untouched")
+    }
+
+    func testResamplingKeepsTransparency() throws {
+        var px = [UInt8](repeating: 0, count: 64 * 64 * 4)
+        for i in 0..<(64 * 32) { px[i * 4] = 255; px[i * 4 + 3] = 255 } // top half opaque red, bottom half clear
+        let ctx = CGContext(data: &px, width: 64, height: 64, bitsPerComponent: 8, bytesPerRow: 64 * 4,
+                            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        let copy = try XCTUnwrap(ImageLoader.resampled(ctx.makeImage()!, width: 32, height: 32))
+        let data = try XCTUnwrap(copy.dataProvider?.data) as Data
+        let bytesPerPixel = copy.bitsPerPixel / 8
+        let alphas = (0..<32).map { data[$0 * copy.bytesPerRow + 16 * bytesPerPixel + 3] }
+        XCTAssertEqual(alphas.max(), 255)
+        XCTAssertEqual(alphas.min(), 0, "the clear half stays clear instead of turning black")
+    }
 }

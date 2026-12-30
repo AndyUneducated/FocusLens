@@ -55,8 +55,19 @@ int fl_sensor_map_create(const char *path, int block, FLSensorMap *out) {
     unsigned black = color.black;
     unsigned channelBlack[4];
     for (int c = 0; c < 4; c++) channelBlack[c] = black + color.cblack[c];
+    // DNG files give the black level as a repeating pattern after the four per-channel values
+    // (its size in cblack[4] x cblack[5]); LibRaw only folds it in during processing, which
+    // this function does not run. Without it the black of most Bayer DNGs would read as zero.
+    const unsigned patternRows = color.cblack[4], patternCols = color.cblack[5];
+    const bool hasPattern = patternRows > 0 && patternCols > 0 &&
+        (unsigned long long)patternRows * patternCols <= (unsigned long long)(LIBRAW_CBLACK_SIZE - 6);
+    double patternMean = 0;
+    if (hasPattern) {
+        for (unsigned i = 0; i < patternRows * patternCols; i++) patternMean += color.cblack[6 + i];
+        patternMean /= (double)(patternRows * patternCols);
+    }
     // A signal more than 12 stops below saturation is treated as lost in noise.
-    const double range = std::max(1.0, (double)saturation - (double)channelBlack[1]);
+    const double range = std::max(1.0, (double)saturation - (double)channelBlack[1] - patternMean);
     const double noiseFloor = std::max(2.0, range / 4096.0);
 
     const int cols = width / block, rows = height / block;
@@ -81,7 +92,12 @@ int fl_sensor_map_create(const char *path, int block, FLSensorMap *out) {
                 for (int x = 0; x < block; x++) {
                     const unsigned v = line[x];
                     if (v >= threshold) saturated++;
-                    const unsigned b = channelBlack[raw->COLOR(row, left + c * block + x) & 3];
+                    // Colour and black pattern are indexed from the active area, not the buffer.
+                    const int ar = row - sizes.top_margin, ac = left + c * block + x - sizes.left_margin;
+                    unsigned b = channelBlack[raw->COLOR(ar < 0 ? 0 : ar, ac < 0 ? 0 : ac) & 3];
+                    if (hasPattern && ar >= 0 && ac >= 0) {
+                        b += color.cblack[6 + ((unsigned)ar % patternRows) * patternCols + ((unsigned)ac % patternCols)];
+                    }
                     signal += v > b ? (double)(v - b) : 0.0;
                 }
             }
@@ -100,7 +116,7 @@ int fl_sensor_map_create(const char *path, int block, FLSensorMap *out) {
     out->shadows = shadows;
     out->flip = sizes.flip;
     out->saturation = (int)saturation;
-    out->black = (int)black;
+    out->black = (int)(channelBlack[1] + patternMean + 0.5);
     out->saturatedFraction = (double)saturatedSites / ((double)cols * rows * block * block);
     delete raw;
     return 0;

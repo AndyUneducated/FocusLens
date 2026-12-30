@@ -36,10 +36,17 @@ public enum CopyService {
             suffix += 1
         }
         var copied: [URL] = []
-        for source in sources {
-            let target = candidate(source)
-            try fileManager.copyItem(at: source, to: target)
-            copied.append(target)
+        do {
+            for source in sources {
+                let target = candidate(source)
+                try fileManager.copyItem(at: source, to: target)
+                copied.append(target)
+            }
+        } catch {
+            // Half a pair is worse than nothing. Take back only what this call just created;
+            // the sources and anything already in the destination are never touched.
+            for url in copied { try? fileManager.removeItem(at: url) }
+            throw error
         }
         return copied
     }

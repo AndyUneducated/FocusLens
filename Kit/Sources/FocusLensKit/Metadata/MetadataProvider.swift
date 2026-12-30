@@ -22,8 +22,10 @@ public final class MetadataContext {
         return CGImageSourceCopyPropertiesAtIndex(imageSource, 0, nil) as? [String: Any] ?? [:]
     }()
 
-    /// The file, memory-mapped. Pages are only read when a provider touches them.
-    public private(set) lazy var mappedData: Data? = try? Data(contentsOf: url, options: [.alwaysMapped])
+    /// The file, memory-mapped where that is safe. Pages are only read when a provider touches
+    /// them. On removable and network volumes the system reads the file instead, because a
+    /// mapped page that disappears (a card pulled out mid-read) would crash the app.
+    public private(set) lazy var mappedData: Data? = try? Data(contentsOf: url, options: [.mappedIfSafe])
 
     /// The EXIF TIFF structure, for providers that need tags ImageIO does not expose.
     public private(set) lazy var exifStructure: ExifStructure? = mappedData.flatMap(ExifStructure.init(data:))
@@ -95,6 +97,13 @@ public struct MetadataRegistry: Sendable {
                 merged.image.bitDepth = raw.image.bitDepth ?? merged.image.bitDepth
                 merged.image.colorProfile = raw.image.colorProfile ?? merged.image.colorProfile
                 merged.image.hasHDRGainMap = raw.image.hasHDRGainMap
+                // The camera's file can be a smaller size or another crop than the RAW.
+                if let w = raw.image.pixelWidth, let h = raw.image.pixelHeight {
+                    merged.image.pixelWidth = w
+                    merged.image.pixelHeight = h
+                    merged.image.orientation = raw.image.orientation
+                }
+                merged.image.format = raw.image.format ?? merged.image.format
             }
         }
         merged.files = photo.allURLs.map { url in

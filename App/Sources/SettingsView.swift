@@ -43,13 +43,22 @@ struct SettingsView: View {
 
     private func interface(_ lang: AppLanguage) -> some View {
         @Bindable var settings = model.settings
+        let panel: PanelChoice = !settings.showPanel ? .hidden : (settings.panelMode == .floating ? .floating : .docked)
         return Form {
             Section(lang.text(.setPanel)) {
-                Toggle(lang.text(.setShowPanel), isOn: $settings.showPanel)
-                Picker(lang.text(.setPanelMode), selection: $settings.panelMode) {
-                    Text(lang.text(.setDocked)).tag(PanelMode.docked)
-                    Text(lang.text(.setFloating)).tag(PanelMode.floating)
+                HStack(spacing: 14) {
+                    ForEach(PanelChoice.allCases) { choice in
+                        LayoutCard(title: lang.text(choice.title), selected: panel == choice,
+                                   panel: choice, filmstrip: settings.showFilmstrip) {
+                            settings.showPanel = choice != .hidden
+                            if choice == .floating { settings.panelMode = .floating }
+                            if choice == .docked { settings.panelMode = .docked }
+                        }
+                        .accessibilityIdentifier("panel-\(choice.rawValue)")
+                    }
+                    Spacer(minLength: 0)
                 }
+                .padding(.vertical, 4)
                 Picker(lang.text(.setMap), selection: $settings.mapLook) {
                     Text(lang.text(.setMapSatellite)).tag(MapLook.satellite)
                     Text(lang.text(.setMapHybrid)).tag(MapLook.hybrid)
@@ -57,11 +66,17 @@ struct SettingsView: View {
                 }
                 Button(lang.text(.setResetLayout)) { settings.resetPanelLayout() }
             }
-            Section {
-                Toggle(lang.text(.setFilmstrip), isOn: $settings.showFilmstrip)
-                Toggle(lang.text(.setToolbarLabels), isOn: $settings.toolbarLabels)
-            } footer: {
-                Text(lang.text(.setToolbarLabelsHelp)).font(.callout).foregroundStyle(.secondary)
+            Section(lang.text(.setFilmstripTitle)) {
+                HStack(spacing: 14) {
+                    LayoutCard(title: lang.text(.setHidden), selected: !settings.showFilmstrip, panel: panel, filmstrip: false) {
+                        settings.showFilmstrip = false
+                    }
+                    LayoutCard(title: lang.text(.setShown), selected: settings.showFilmstrip, panel: panel, filmstrip: true) {
+                        settings.showFilmstrip = true
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(.vertical, 4)
             }
         }
         .formStyle(.grouped)
@@ -107,5 +122,128 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
+    }
+}
+
+/// Where the info panel sits: the three choices the Interface page draws as pictures.
+enum PanelChoice: String, CaseIterable, Identifiable {
+    case hidden, floating, docked
+    var id: String { rawValue }
+    var title: L {
+        switch self {
+        case .hidden: return .setHidden
+        case .floating: return .setCardFloating
+        case .docked: return .setCardDocked
+        }
+    }
+}
+
+/// A small drawing of the window that stands for one layout choice, with its name below.
+private struct LayoutCard: View {
+    let title: String
+    let selected: Bool
+    let panel: PanelChoice
+    let filmstrip: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 6) {
+                WindowSketch(panel: panel, filmstrip: filmstrip)
+                    .frame(width: 124, height: 78)
+                    .clipShape(RoundedRectangle(cornerRadius: 7))
+                    .overlay(RoundedRectangle(cornerRadius: 7)
+                        .strokeBorder(selected ? Color.accentColor : Color.white.opacity(0.18), lineWidth: selected ? 2.5 : 1))
+                Text(title)
+                    .font(.system(size: 12, weight: selected ? .semibold : .regular))
+                    .foregroundStyle(selected ? Color.primary : Color.secondary)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// The window in miniature: toolbar, photo, and the panel and filmstrip where they would be.
+private struct WindowSketch: View {
+    let panel: PanelChoice
+    let filmstrip: Bool
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width, h = geo.size.height
+            let bar = h * 0.14, strip = filmstrip ? h * 0.17 : 0
+            let side = panel == .docked ? w * 0.27 : 0
+            ZStack(alignment: .topLeading) {
+                Color(white: 0.10)
+                // The photo: a dusk sky over a dark ridge.
+                LinearGradient(colors: [Color(red: 0.20, green: 0.26, blue: 0.48), Color(red: 0.80, green: 0.52, blue: 0.36)],
+                               startPoint: .top, endPoint: .bottom)
+                    .frame(width: w - side, height: h - bar - strip)
+                    .overlay(alignment: .bottom) {
+                        Path { p in
+                            let pw = w - side, ph = (h - bar - strip) * 0.42
+                            p.move(to: CGPoint(x: 0, y: ph))
+                            p.addLine(to: CGPoint(x: 0, y: ph * 0.55))
+                            p.addLine(to: CGPoint(x: pw * 0.22, y: ph * 0.20))
+                            p.addLine(to: CGPoint(x: pw * 0.42, y: ph * 0.60))
+                            p.addLine(to: CGPoint(x: pw * 0.66, y: ph * 0.10))
+                            p.addLine(to: CGPoint(x: pw, y: ph * 0.50))
+                            p.addLine(to: CGPoint(x: pw, y: ph))
+                            p.closeSubpath()
+                        }
+                        .fill(Color(red: 0.09, green: 0.11, blue: 0.20))
+                        .frame(height: (h - bar - strip) * 0.42)
+                    }
+                    .offset(y: bar)
+                // Toolbar
+                Color(white: 0.16).frame(height: bar)
+                HStack(spacing: 2.5) {
+                    ForEach(0..<3, id: \.self) { _ in Circle().fill(Color(white: 0.42)).frame(width: 3.5, height: 3.5) }
+                }
+                .offset(x: 5, y: (bar - 3.5) / 2)
+                // Info panel
+                if panel == .docked {
+                    PanelSketch().frame(width: side, height: h - bar - strip).offset(x: w - side, y: bar)
+                } else if panel == .floating {
+                    PanelSketch()
+                        .frame(width: w * 0.25, height: (h - bar - strip) * 0.66)
+                        .clipShape(RoundedRectangle(cornerRadius: 3))
+                        .shadow(color: .black.opacity(0.5), radius: 2, y: 1)
+                        .offset(x: w * 0.70, y: bar + 5)
+                }
+                // Filmstrip
+                if filmstrip {
+                    HStack(spacing: 2.5) {
+                        ForEach(0..<6, id: \.self) { i in
+                            RoundedRectangle(cornerRadius: 1.5)
+                                .fill(Color(white: i == 1 ? 0.62 : 0.34))
+                                .frame(width: 13, height: strip - 5)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 4)
+                    .frame(width: w, height: strip)
+                    .background(Color(white: 0.14))
+                    .offset(y: h - strip)
+                }
+            }
+        }
+    }
+}
+
+/// The info panel in miniature: a heading line and a few rows.
+private struct PanelSketch: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            RoundedRectangle(cornerRadius: 1).fill(Color(white: 0.78)).frame(height: 3.5).padding(.trailing, 6)
+            ForEach(0..<4, id: \.self) { i in
+                RoundedRectangle(cornerRadius: 1).fill(Color(white: 0.46)).frame(height: 2).padding(.trailing, i % 2 == 0 ? 2 : 9)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(4)
+        .background(Color(white: 0.20))
     }
 }

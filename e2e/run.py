@@ -146,7 +146,7 @@ def scenario_browse():
     cold = s["first"]["timings"]
     check(cold.get("firstPaintMs", 9999) < 600, f"cold first paint under 0.6 s, got {cold.get('firstPaintMs')}")
     # The pair shows its 60 MP RAW, developed in full and in HDR: picture quality before speed.
-    check(cold.get("displayMs", 9999) < 2500, f"cold full display of a developed RAW under 2.5 s, got {cold.get('displayMs'):.0f} ms")
+    check(cold.get("displayMs", 9999) < 2500, f"cold full display of a developed RAW under 2.5 s, got {cold.get('displayMs')}")
     print(f"    cold open: first paint {cold.get('firstPaintMs', 0):.0f} ms, display {cold.get('displayMs', 0):.0f} ms")
     check(folder_fingerprint() == before, "the photo folder is byte-for-byte untouched (no cache, no sidecars)")
 
@@ -238,7 +238,8 @@ def scenario_focus_copy():
         for name in ("DSC01502.ARW", "IMG_4536.HEIC"):
             check(os.path.getsize(os.path.join(dest, name)) == os.path.getsize(sample(name)), f"{name} copied completely")
         check("toast" in s["copied"], "a confirmation appears after copying")
-        check("toast" in s["refused"], "copying into the source folder is refused with a message")
+        check(s["refused"].get("toast") and s["refused"].get("toast") != s["copied"].get("toast"),
+              f"copying into the source folder is refused with its own message: {s['refused'].get('toast')!r}")
         check(folder_fingerprint() == before, "the photo folder is untouched after copying")
     finally:
         shutil.rmtree(dest, ignore_errors=True)
@@ -287,7 +288,7 @@ def scenario_analysis():
     a, b = sd["clipping"], hd["clipping"]
     check(abs(a["highlights"] - b["highlights"]) < 0.002 and abs(a["shadows"] - b["shadows"]) < 0.002,
           f"histogram and clipping are the same with HDR on or off ({a['highlights']*100:.2f} % / {b['highlights']*100:.2f} %)")
-    check(abs(s["heic"]["sharpness"]["peak"] - hd["sharpness"]["peak"]) < 0.02 if "sharpness" in hd else True, "sharpness does not depend on HDR")
+    check("sharpness" in hd and abs(s["heic"]["sharpness"]["peak"] - hd["sharpness"]["peak"]) < 0.02, "sharpness does not depend on HDR")
     pr, pw = s["pairRendered"], s["pairRaw"]
     check(pr["shownFile"] == "DSC01502.HIF" and pr["files"] == ["DSC01502.ARW", "DSC01502.HIF"] and pr["index"] == 0,
           "the setting switches a pair to the camera's HEIF, still one photo")
@@ -302,18 +303,26 @@ def scenario_keyboard():
     s = run("keyboard", [
         WINDOW,
         {"open": sample("DSC01502.HIF")}, {"wait": True}, {"sleep": 0.5},
-        {"key": "right"}, {"wait": True}, {"state": "right"},
+        {"key": "right"}, {"wait": True}, {"state": "right"}, {"sleep": 0.6}, {"state": "rightSettled"},
         {"key": "right"}, {"wait": True}, {"state": "right2"},
         {"key": "left"}, {"wait": True}, {"state": "left"},
         {"key": "space"}, {"wait": True}, {"state": "space"},
         {"key": "f"}, {"key": "h"}, {"key": "b"}, {"key": "s"}, {"key": "o"}, {"wait": True}, {"state": "toggled"},
         {"key": "z"}, {"wait": True}, {"sleep": 0.3}, {"state": "zoomed"},
+        {"key": "r"}, {"wait": True}, {"sleep": 0.3}, {"state": "hdrAtActual"}, {"key": "r"}, {"wait": True}, {"sleep": 0.3},
         {"key": "z"}, {"key": "cmd-i"}, {"key": "cmd-t"}, {"sleep": 0.3}, {"state": "chrome"},
         {"key": "r"}, {"wait": True}, {"state": "hdrOff"}, {"key": "r"}, {"wait": True}, {"state": "hdrOn"},
     ])
     if not s:
         return
     check(s["right"]["index"] == 1, "right arrow goes to the next photo")
+    rs = s["rightSettled"]
+    covered = rs["pixelSize"][0] * rs["zoomPercent"] / 100
+    # zoomPercent is rounded to a whole percent, so allow half a percent of the photo's width.
+    check(abs(rs["layerImageWidth"] - covered) <= rs["pixelSize"][0] * 0.006 and rs["layerImageWidth"] < rs["renditionSize"][0],
+          f"the next photo is also resampled to its exact screen pixels ({rs['layerImageWidth']} px for {covered:.0f} px)")
+    check(s["hdrAtActual"]["zoomPercent"] == 100 and not s["hdrAtActual"]["hdr"]["enabled"],
+          f"switching HDR at 100% stays at 100% (got {s['hdrAtActual']['zoomPercent']}%)")
     check(s["right2"]["index"] == 2, "right arrow again")
     check(s["left"]["index"] == 1, "left arrow goes back")
     check(s["space"]["index"] == 2, "space goes forward")
@@ -377,8 +386,7 @@ def scenario_demo():
         {"setting": {"settingsTab": "controls"}}, {"sleep": 0.4}, {"snapshotSettings": "settings-controls"},
         {"setting": {"settingsTab": "general"}}, {"sleep": 0.4}, {"snapshotSettings": "settings-general"},
         {"setting": {"panelMode": "docked"}}, {"set": {"showSharpness": False}}, {"action": "first"}, {"wait": True},
-        {"state": "iconsOnly"}, {"sleep": 0.3}, {"snapshot": "toolbar-icons"},
-        {"setting": {"toolbarLabels": True}}, {"sleep": 0.5}, {"state": "withLabels"}, {"snapshot": "toolbar-labels"},
+        {"sleep": 0.3}, {"snapshot": "toolbar-icons"},
     ], timeout=300)
     if not s:
         return
@@ -394,7 +402,6 @@ def scenario_demo():
     check(sharp.get("detailAtFocus", 0) > 0.5, f"the subject is sharp ({sharp.get('detailAtFocus')})")
     check(sharp["texturedFraction"] < 0.8, "the smooth sky is reported as untextured, not blurred")
     check(s["last"]["index"] == 2, "three demo photos")
-    check(s["iconsOnly"]["toolbarLabels"] is False and s["withLabels"]["toolbarLabels"] is True, "the toolbar shows icons only by default, names on request")
 
     # The map engine is only loaded while the Location section is expanded and on screen.
     m = run("map", [
@@ -442,6 +449,8 @@ def scenario_fidelity():
         ], timeout=240)
         if not s:
             continue
+        zooms = [s["fidelity-" + k]["zoomPercent"] for k in ("fit", "between", "actual")]
+        check(zooms[0] < zooms[1] < zooms[2] == 100, f"{name}: the three measurements are at different sizes ({zooms})")
         for label, what in (("fit", "fit to window"), ("between", "zoomed by wheel"), ("actual", "100%")):
             f = s["fidelity-" + label]
             check(f["detailRatio"] >= 0.93 and f["toneDifference"] < 1.5,
@@ -470,7 +479,7 @@ def scenario_scroll():
     check(s["zoomedIn"]["index"] == 0, "zooming does not change the photo")
     st, zi = s["start"], s["zoomedIn"]
     covered = st["pixelSize"][0] * st["zoomPercent"] / 100
-    check(abs(st["layerImageWidth"] - covered) <= max(4, covered * 0.01),
+    check(abs(st["layerImageWidth"] - covered) <= st["pixelSize"][0] * 0.006 and st["layerImageWidth"] < st["renditionSize"][0],
           f"at fit the picture is resampled to its exact screen pixels ({st['layerImageWidth']} px for {covered:.0f} px)")
     check(zi["renditionSize"][0] == zi["pixelSize"][0],
           f"zooming in by wheel loads the full resolution ({zi['renditionSize'][0]} of {zi['pixelSize'][0]} px wide)")
@@ -506,14 +515,20 @@ def scenario_scale():
             os.makedirs(OUT, exist_ok=True)
             script = os.path.join(OUT, "launch.script.json")
             state = os.path.join(OUT, "launch-state.json")
+            if os.path.exists(state):
+                os.remove(state)  # a crash must not be read as the previous run's result
             with open(script, "w") as f:
                 json.dump({"steps": [{"wait": True}, {"state": state}]}, f)
             subprocess.run([os.path.join(APP, "Contents", "MacOS", "FocusLens"), "--e2e", script, "--open", path],
                            cwd=ROOT, capture_output=True, timeout=120, env=APP_ENV)
-            with open(state) as f:
-                times.append(json.load(f).get("launchToFirstPictureMs", -1))
-        print(f"      {label:16s} " + "  ".join(f"{t:4.0f} ms" for t in times))
-        check(min(times) < 1500, f"{label}: a picture within 1.5 s of process start")
+            if os.path.exists(state):
+                with open(state) as f:
+                    times.append(json.load(f).get("launchToFirstPictureMs"))
+            else:
+                times.append(None)
+        print(f"      {label:16s} " + "  ".join("  none" if t is None else f"{t:4.0f} ms" for t in times))
+        check(all(t is not None and 0 < t < 2500 for t in times) and sorted(t or 9e9 for t in times)[1] < 1500,
+              f"{label}: every launch shows a picture, the typical one within 1.5 s of process start")
 
     big = os.path.join(OUT, "big")
     if os.path.isdir(big):
@@ -607,6 +622,9 @@ def main():
     print(f"\n{checks - len(failures)} / {checks} checks passed")
     for f in failures:
         print(f"  FAILED: {f}")
+    if checks == 0:
+        print("  Nothing was checked: that is not a pass.")
+        return 3
     return 1 if failures else 0
 
 

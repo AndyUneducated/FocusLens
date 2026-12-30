@@ -26,7 +26,7 @@ enum L: CaseIterable {
     case clippedHighlights, clippedShadows, sensorClipped, lostInNoise, analysing, unavailable
     case legendUnrecoverable, legendRecoverable, legendRendered, legendSharp
     case setPairDisplay, setPairRAW, setPairRendered
-    case setTabPhotos, setTabInterface, setTabControls, setToolbarLabels, setToolbarLabelsHelp
+    case setTabPhotos, setTabInterface, setTabControls, setHidden, setShown, setFilmstripTitle, setCardFloating, setCardDocked
     case setMap, setMapSatellite, setMapHybrid, setMapStandard
     case showHDR, hdrShown, hdrNotShown, hdrDisplay
     case softAreas, legendSoft, softShare, focusCheck, focusSharp, focusSlightlySoft, focusSoft
@@ -191,8 +191,11 @@ enum L: CaseIterable {
         case .setTabPhotos: return "Photos"
         case .setTabInterface: return "Interface"
         case .setTabControls: return "Controls"
-        case .setToolbarLabels: return "Show names in the toolbar"
-        case .setToolbarLabelsHelp: return "Off shows icons only; hold the pointer over one to see its name and key."
+        case .setHidden: return "Hidden"
+        case .setShown: return "Shown"
+        case .setFilmstripTitle: return "Filmstrip"
+        case .setCardFloating: return "Floating"
+        case .setCardDocked: return "On the right"
         case .setPairDisplay: return "For a pair, show"
         case .setPairRAW: return "The RAW file (most detail)"
         case .setPairRendered: return "The camera's HEIF / JPEG (colours as shot)"
@@ -366,8 +369,11 @@ enum L: CaseIterable {
         case .setTabPhotos: return "照片"
         case .setTabInterface: return "界面"
         case .setTabControls: return "操作"
-        case .setToolbarLabels: return "工具栏显示文字"
-        case .setToolbarLabelsHelp: return "关闭时只显示图标；鼠标悬停在图标上可看到名称和快捷键。"
+        case .setHidden: return "不显示"
+        case .setShown: return "显示"
+        case .setFilmstripTitle: return "胶片条"
+        case .setCardFloating: return "悬浮"
+        case .setCardDocked: return "固定在右侧"
         case .setPairDisplay: return "合并的照片显示"
         case .setPairRAW: return "RAW 文件（细节最多）"
         case .setPairRendered: return "相机直出的 HEIF / JPEG（拍摄时的颜色）"

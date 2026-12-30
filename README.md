@@ -189,10 +189,10 @@ sequenceDiagram
         M-->>User: painted in the same frame
     else cold
         M->>Q: embedded preview
-        Q-->>M: preview (≈ 80–130 ms)
+        Q-->>M: preview (≈ 60–310 ms)
         M-->>User: first picture
         M->>Q: screen-size decode
-        Q-->>M: full quality (≈ 0.2–0.7 s)
+        Q-->>M: full quality (≈ 0.2–1.3 s)
     end
     par
         M->>Q: metadata providers
@@ -296,7 +296,7 @@ pointer, and drag pans.
 
 ## Download
 
-Get `FocusLens-1.2.0.zip` from the [latest release](https://github.com/AndyUneducated/FocusLens/releases/latest),
+Get `FocusLens-1.2.1.zip` from the [latest release](https://github.com/AndyUneducated/FocusLens/releases/latest),
 unzip it and move FocusLens to Applications. It needs macOS 15 or later on an Apple silicon Mac.
 
 The app is not notarized by Apple, so macOS blocks the first launch. Open it once, then go to
@@ -338,8 +338,9 @@ asserts on both. Scenarios:
 | `analysis` | Sharpness map at full resolution, sensor-level clipping from RAW |
 | `keyboard` | Real key events through the menu shortcuts |
 | `scroll` | Real wheel events in each of the three mouse-wheel modes |
+| `fidelity` | The pixels the window really shows against a reference rendering of the file, at fit, at a wheel-zoomed size and at 100% |
 | `speed` | Cold-open timings per format, instant prefetched neighbours, rapid key presses |
-| `scale` | Launch time, a 1500-photo folder, a held arrow key, memory, UI hitches, low-memory behaviour (opt-in: `python3 e2e/run.py scale`) |
+| `scale` | Launch time; with a prepared `e2e/out/big` folder of 1500 photos and `FOCUSLENS_HEAVY` pointing at a folder of 60 MP pairs, also a large folder, a held arrow key, memory, UI hitches and low-memory behaviour (opt-in: `python3 e2e/run.py scale`, after `demo` has run once) |
 
 All scenarios but `demo` use real camera files that are private and not in this repository. Point
 `FOCUSLENS_SAMPLES` at a folder holding the four files named in `e2e/run.py`; they skip otherwise.

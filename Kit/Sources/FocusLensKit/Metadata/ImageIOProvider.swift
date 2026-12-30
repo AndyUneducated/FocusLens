@@ -161,7 +161,11 @@ public enum ExifDate {
     /// Parses "2026:12:22 22:43:56" (also tolerates "-" separators and a missing time).
     public static func components(from text: String) -> DateComponents? {
         let numbers = text.split(whereSeparator: { !$0.isNumber }).compactMap { Int($0) }
-        guard numbers.count >= 3, numbers[0] > 0 else { return nil }
+        // "0000:00:00 00:00:00" is how cameras write "not set"; never turn it into a date.
+        guard numbers.count >= 3, numbers[0] > 0, (1...12).contains(numbers[1]), (1...31).contains(numbers[2]) else { return nil }
+        if numbers.count > 3, !(0...23).contains(numbers[3]) { return nil }
+        if numbers.count > 4, !(0...59).contains(numbers[4]) { return nil }
+        if numbers.count > 5, !(0...60).contains(numbers[5]) { return nil }
         var c = DateComponents()
         c.year = numbers[0]
         c.month = numbers[1]

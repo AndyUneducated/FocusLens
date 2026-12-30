@@ -111,7 +111,12 @@ final class ViewerModel {
             settings.showHDR = newValue
             prefetchQueue.cancelAllOperations()
             imageCache.removeAll()
-            if !photos.isEmpty { show(index) }
+            // Same photo, decoded differently: keep the user at 100 % if that is where they are.
+            let wasActualSize = isActualSize
+            if !photos.isEmpty {
+                show(index, sameView: true)
+                if wasActualSize { isActualSize = true }
+            }
         }
     }
     /// True when the picture on screen holds highlights above SDR white.
@@ -279,6 +284,11 @@ final class ViewerModel {
         generation = token.advance()
         image = nil
         imageQuality = .none
+        imagePixelSize = .zero
+        decodeFailed = false
+        isAnalysingSharpness = false
+        isAnalysingSensor = false
+        isActualSize = false
         metadata = nil
         histogram = nil
         clipping = nil
@@ -289,8 +299,8 @@ final class ViewerModel {
 
     // MARK: Showing a photo
 
-    private func show(_ i: Int) {
-        if current != nil, imageQuality != .none || timings.firstPaint != nil || image != nil || !navigationLog.isEmpty || generation > 0 {
+    private func show(_ i: Int, sameView: Bool = false) {
+        if !sameView, current != nil, imageQuality != .none || timings.firstPaint != nil || image != nil || !navigationLog.isEmpty || generation > 0 {
             if navigationLog.count >= 4000 { navigationLog.removeFirst(2000) }
             navigationLog.append(NavigationSample(index: index, firstPaint: timings.firstPaint, display: timings.display,
                                                   servedFromCache: timings.servedFromCache, previewFromCache: timings.previewFromCache,
@@ -504,6 +514,13 @@ final class ViewerModel {
                     focus.noteMemorySkip()
                     return
                 }
+                // Developing a RAW holds the whole frame in memory for a moment; two at once
+                // would double that for work the user may never look at.
+                let isRAW = PhotoLibrary.isRAW(url)
+                if isRAW { Self.rawPrefetchLock.lock() }
+                defer { if isRAW { Self.rawPrefetchLock.unlock() } }
+                guard !op.isCancelled, token.isCurrent(gen), cache.image(for: Self.key(url, .display, hdr: hdr)) == nil,
+                      policy.allowsPrefetch(availableBytes: focus.availableBytes(), footprintBytes: SystemMemory.processFootprintBytes()) else { return }
                 if let display = ImageLoader.image(of: url, maxPixel: maxPixel, hdr: hdr) {
                     cache.store(display, for: Self.key(url, .display, hdr: hdr))
                 }
@@ -511,6 +528,8 @@ final class ViewerModel {
             prefetchQueue.addOperation(op)
         }
     }
+
+    nonisolated private static let rawPrefetchLock = NSLock()
 
     /// HDR and standard-range decodes of a file are different pictures, so they are cached apart.
     /// A decode that finishes after the HDR switch changed then lands under its own key and can
@@ -535,7 +554,8 @@ final class ViewerModel {
     private func ensureFullResolution() {
         guard let photo = current, imageQuality == .display || imageQuality == .preview else { return }
         let url = photo.displayURL
-        if let displayed = image, imagePixelSize != .zero,
+        // Only a real decode may stand in for the full picture, never the camera's preview.
+        if imageQuality == .display, let displayed = image, imagePixelSize != .zero,
            CGFloat(max(displayed.width, displayed.height)) >= max(imagePixelSize.width, imagePixelSize.height) {
             imageQuality = .full
             return

@@ -31,7 +31,8 @@ over it, and the next photo one key press away in the same window.
 
 - Editing, rating, tagging or organising photos. FocusLens is not a library manager.
 - Marking photos as keepers or rejects. The only outward action is *Copy To*.
-- Distribution through the App Store. It is a personal tool, built from source.
+- Distribution through the App Store. It is a personal tool: built from source, or installed
+  from the un-notarized build attached to each GitHub release.
 
 ## Anti-goals
 
@@ -39,7 +40,7 @@ Things that would make FocusLens a failure even if every feature worked:
 
 - **Changing a photo, or leaving anything behind in a photo folder.** No sidecars, no thumbnail
   databases, no cache folders, no changed modification dates. This is enforced by tests that
-  fingerprint the folder before and after every scenario.
+  fingerprint the photo folder before and after browsing it and before and after Copy To.
 - **Claiming more than the data supports.** An approximate focus area must not be drawn like an
   exact focus frame. A textureless area must not be called blurred. A file without RAW data must
   not be told which highlights are recoverable.
@@ -136,7 +137,8 @@ file knows the exact focus frame wins over an approximate one.
    (any zoom level, not only 100%), or when the sharpness map asks for it.
 7. RAW sensor analysis runs on its own serial queue so it never delays a picture.
 
-All caches are `NSCache` instances and nothing is written to disk.
+The image, preview and thumbnail caches are `NSCache` instances; metadata and sensor results are
+small in-memory dictionaries. Nothing is written to disk.
 
 ### Picture fidelity
 
@@ -174,7 +176,8 @@ zoom level is shown for a moment after every zoom gesture.
 A merged RAW + rendered pair shows the RAW by default, because it holds the most detail (on the
 60 MP sample, about 12% more fine detail at 100% than the camera's HEIF) and its highlight range
 can be shown in HDR. Settings can switch a pair to the camera's own file for the colours as shot.
-The info panel and the exposure analysis are the same either way. HDR and standard-range decodes
+The exposure analysis is the same either way, and so is the info panel except for bit depth,
+colour profile and the HDR flag, which describe the file on screen. HDR and standard-range decodes
 are cached under separate keys, so a decode that finishes after the HDR switch changed cannot be
 shown in the wrong mode.
 
@@ -308,9 +311,9 @@ Made by the implementer, open to change:
 ### Toolbar and Settings
 
 The toolbar switches are icons in three groups: focus (focus point, sharp areas, soft areas),
-exposure (highlights, shadows) and display (100%, HDR). Names and keys appear on hover; a setting
-puts the names back next to the icons. Settings is four short pages (Photos, Interface, Controls,
-General) instead of one long form.
+exposure (highlights, shadows) and display (100%, HDR). Names and keys appear on hover. Settings
+is four short pages (Photos, Interface, Controls, General) instead of one long form; where the
+info panel sits and whether the filmstrip shows are chosen from small drawings of the window.
 
 ## Testing strategy
 
@@ -327,4 +330,3 @@ General) instead of one long form.
 - A depth-of-field estimate; it needs the focus distance, which has not been verified in the
   sample files.
 - Sensor-level analysis for linear DNG.
-- HDR rendering of gain-map photos; they are currently shown in SDR.

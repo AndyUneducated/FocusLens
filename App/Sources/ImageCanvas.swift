@@ -62,6 +62,9 @@ final class CanvasView: NSView {
     private var fitted: (source: CGImage, width: Int, image: CGImage)?
     private var fitWork: DispatchWorkItem?
     private var fitTarget = 0
+    /// The picture and width a resample job is under way for, and a number that names the job.
+    private var fitPending: (source: CGImage, width: Int)?
+    private var fitRequest = 0
     private static let resampleQueue = DispatchQueue(label: "focuslens.resample", qos: .userInitiated)
     /// Scroll distance collected towards the next photo step, and when the last step happened.
     private var navigationTravel: CGFloat = 0
@@ -240,6 +243,9 @@ final class CanvasView: NSView {
     private func updateRendition(for rect: CGRect) {
         guard let source = content.image else {
             fitWork?.cancel()
+            fitWork = nil
+            fitPending = nil
+            fitRequest += 1
             fitted = nil
             return
         }
@@ -250,6 +256,9 @@ final class CanvasView: NSView {
         let reducing = width > 0 && height > 0 && Double(source.width) > Double(width) * 1.02 && width * height <= 32_000_000
         guard reducing else {
             fitWork?.cancel()
+            fitWork = nil
+            fitPending = nil
+            fitRequest += 1
             fitTarget = 0
             if fitted != nil {
                 fitted = nil
@@ -263,14 +272,22 @@ final class CanvasView: NSView {
             fitted = nil
             setImageContents(source)
         }
-        guard fitTarget != width || fitWork == nil || fitWork!.isCancelled else { return }
+        // Already on its way for this very picture at this very size.
+        if let p = fitPending, p.source === source, p.width == width { return }
         fitWork?.cancel()
         fitTarget = width
-        var work: DispatchWorkItem!
-        work = DispatchWorkItem { [weak self] in
-            guard !work.isCancelled, let copy = ImageLoader.resampled(source, width: width, height: height) else { return }
+        fitPending = (source, width)
+        fitRequest += 1
+        let request = fitRequest
+        // The block must not refer to its own work item: that cycle would keep the picture
+        // alive for ever. A request number tells a superseded job from the current one.
+        let work = DispatchWorkItem { [weak self] in
+            guard let copy = ImageLoader.resampled(source, width: width, height: height) else { return }
             DispatchQueue.main.async {
-                guard let self, !work.isCancelled, self.content.image === source, self.fitTarget == width else { return }
+                guard let self, self.fitRequest == request else { return }
+                self.fitPending = nil
+                self.fitWork = nil
+                guard self.content.image === source else { return }
                 self.fitted = (source, width, copy)
                 self.setImageContents(copy)
             }

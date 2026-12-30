@@ -104,7 +104,12 @@ public struct TIFFReader {
         }
     }
 
+    /// No tag this app reads holds more than a few values; a count beyond this is a damaged or
+    /// hostile file asking for a huge allocation.
+    public static let maxValues = 65_536
+
     public func bytes(_ entry: Entry) -> [UInt8] {
+        guard entry.count <= TIFFReader.maxValues else { return [] }
         let size = TIFFReader.typeSize(entry.type) * entry.count
         guard size > 0, entry.valueOffset + size <= data.count else { return [] }
         let start = data.startIndex + entry.valueOffset
@@ -112,6 +117,7 @@ public struct TIFFReader {
     }
 
     public func uints(_ entry: Entry) -> [Int] {
+        guard entry.count >= 0, entry.count <= TIFFReader.maxValues else { return [] }
         var out: [Int] = []
         out.reserveCapacity(entry.count)
         for i in 0..<entry.count {

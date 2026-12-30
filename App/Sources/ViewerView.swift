@@ -174,21 +174,21 @@ struct ViewerView: View {
         ToolbarItem(placement: .principal) {
             HStack(spacing: 8) {
                 ControlGroup {
-                    OverlayToggle(isOn: $model.showFocus, title: lang.text(.focusPoint), symbol: "viewfinder", key: "F", labels: settings.toolbarLabels)
+                    OverlayToggle(isOn: $model.showFocus, title: lang.text(.focusPoint), symbol: "viewfinder", key: "F")
                     OverlayToggle(isOn: $model.showSharpness, title: lang.text(.sharpness), symbol: "wand.and.rays", key: "S",
-                                  labels: settings.toolbarLabels, busy: model.isAnalysingSharpness && model.showSharpness)
+                                  busy: model.isAnalysingSharpness && model.showSharpness)
                     OverlayToggle(isOn: $model.showSoft, title: lang.text(.softAreas), symbol: "drop.halffull", key: "O",
-                                  labels: settings.toolbarLabels, busy: model.isAnalysingSharpness && model.showSoft)
+                                  busy: model.isAnalysingSharpness && model.showSoft)
                 }
                 Divider().frame(height: 18)
                 ControlGroup {
-                    OverlayToggle(isOn: $model.showHighlights, title: lang.text(.highlights), symbol: "sun.max", key: "H", labels: settings.toolbarLabels)
-                    OverlayToggle(isOn: $model.showShadows, title: lang.text(.shadows), symbol: "moon", key: "B", labels: settings.toolbarLabels)
+                    OverlayToggle(isOn: $model.showHighlights, title: lang.text(.highlights), symbol: "sun.max", key: "H")
+                    OverlayToggle(isOn: $model.showShadows, title: lang.text(.shadows), symbol: "moon", key: "B")
                 }
                 Divider().frame(height: 18)
                 ControlGroup {
-                    OverlayToggle(isOn: $model.isActualSize, title: lang.text(.actualSize), symbol: "plus.magnifyingglass", key: "Z", labels: settings.toolbarLabels)
-                    OverlayToggle(isOn: $model.showHDR, title: "HDR", symbol: nil, key: "R", labels: settings.toolbarLabels)
+                    OverlayToggle(isOn: $model.isActualSize, title: lang.text(.actualSize), symbol: "plus.magnifyingglass", key: "Z")
+                    OverlayToggle(isOn: $model.showHDR, title: "HDR", symbol: nil, key: "R")
                 }
             }
             .accessibilityIdentifier("overlayToolbar")
