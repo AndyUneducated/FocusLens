@@ -170,16 +170,28 @@ struct ViewerView: View {
             Button { model.next() } label: { Label(lang.text(.next), systemImage: "chevron.right") }
                 .disabled(model.index + 1 >= model.photos.count).help(lang.text(.next))
         }
-        ToolbarItemGroup(placement: .principal) {
-            OverlayToggle(isOn: $model.showFocus, title: lang.text(.focusPoint), symbol: "viewfinder", key: "F")
-            OverlayToggle(isOn: $model.showSharpness, title: lang.text(.sharpness), symbol: "wand.and.rays", key: "S",
-                          busy: model.isAnalysingSharpness && model.showSharpness)
-            OverlayToggle(isOn: $model.showSoft, title: lang.text(.softAreas), symbol: "drop.halffull", key: "O",
-                          busy: model.isAnalysingSharpness && model.showSoft)
-            OverlayToggle(isOn: $model.showHighlights, title: lang.text(.highlights), symbol: "sun.max", key: "H")
-            OverlayToggle(isOn: $model.showShadows, title: lang.text(.shadows), symbol: "moon", key: "B")
-            OverlayToggle(isOn: $model.isActualSize, title: lang.text(.actualSize), symbol: "plus.magnifyingglass", key: "Z")
-            OverlayToggle(isOn: $model.showHDR, title: "HDR", symbol: "sun.max.circle", key: "R")
+        // Three groups: what was in focus, how it was exposed, how it is shown.
+        ToolbarItem(placement: .principal) {
+            HStack(spacing: 8) {
+                ControlGroup {
+                    OverlayToggle(isOn: $model.showFocus, title: lang.text(.focusPoint), symbol: "viewfinder", key: "F", labels: settings.toolbarLabels)
+                    OverlayToggle(isOn: $model.showSharpness, title: lang.text(.sharpness), symbol: "wand.and.rays", key: "S",
+                                  labels: settings.toolbarLabels, busy: model.isAnalysingSharpness && model.showSharpness)
+                    OverlayToggle(isOn: $model.showSoft, title: lang.text(.softAreas), symbol: "drop.halffull", key: "O",
+                                  labels: settings.toolbarLabels, busy: model.isAnalysingSharpness && model.showSoft)
+                }
+                Divider().frame(height: 18)
+                ControlGroup {
+                    OverlayToggle(isOn: $model.showHighlights, title: lang.text(.highlights), symbol: "sun.max", key: "H", labels: settings.toolbarLabels)
+                    OverlayToggle(isOn: $model.showShadows, title: lang.text(.shadows), symbol: "moon", key: "B", labels: settings.toolbarLabels)
+                }
+                Divider().frame(height: 18)
+                ControlGroup {
+                    OverlayToggle(isOn: $model.isActualSize, title: lang.text(.actualSize), symbol: "plus.magnifyingglass", key: "Z", labels: settings.toolbarLabels)
+                    OverlayToggle(isOn: $model.showHDR, title: "HDR", symbol: nil, key: "R", labels: settings.toolbarLabels)
+                }
+            }
+            .accessibilityIdentifier("overlayToolbar")
         }
         ToolbarItemGroup(placement: .primaryAction) {
             Button { model.copyCurrent() } label: { Label(lang.text(.copyTo), systemImage: "square.on.square") }
@@ -197,19 +209,27 @@ struct ViewerView: View {
 private struct OverlayToggle: View {
     @Binding var isOn: Bool
     let title: String
-    let symbol: String
+    /// SF Symbol name; `nil` draws the title itself as the mark (HDR).
+    let symbol: String?
     let key: String
+    var labels = false
     var busy = false
 
     var body: some View {
         Toggle(isOn: $isOn) {
-            Label {
-                Text(title)
-            } icon: {
-                if busy { ProgressView().controlSize(.small) } else { Image(systemName: symbol) }
+            if busy {
+                ProgressView().controlSize(.small)
+            } else if let symbol {
+                if labels {
+                    Label(title, systemImage: symbol).labelStyle(.titleAndIcon)
+                } else {
+                    Image(systemName: symbol).accessibilityLabel(title)
+                }
+            } else {
+                Text(title).font(.system(size: labels ? 13 : 11, weight: .semibold))
             }
         }
-        .labelStyle(.titleAndIcon)
+        .toggleStyle(.button)
         .help("\(title)  (\(key))")
     }
 }

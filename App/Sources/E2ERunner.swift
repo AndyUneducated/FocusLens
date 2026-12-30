@@ -81,6 +81,8 @@ enum E2ERunner {
                     case "showFilmstrip": model.settings.showFilmstrip = value as? Bool ?? true
                     case "mergePairs": model.settings.mergePairs = value as? Bool ?? true; model.regroup()
                     case "pairDisplay": model.settings.pairDisplay = PairDisplay(rawValue: value as? String ?? "") ?? .raw; model.regroup()
+                    case "toolbarLabels": model.settings.toolbarLabels = value as? Bool ?? false
+                    case "settingsTab": model.settings.settingsTab = SettingsTab(rawValue: value as? String ?? "") ?? .photos
                     case "mapLook": model.settings.mapLook = MapLook(rawValue: value as? String ?? "") ?? .satellite
                     case "scrollMode": model.settings.scrollMode = ScrollMode(rawValue: value as? String ?? "") ?? .zoom
                     case "language": model.settings.language = AppLanguage(rawValue: value as? String ?? "") ?? .system
@@ -303,6 +305,7 @@ enum E2ERunner {
         }
         s["mapLook"] = model.settings.mapLook.rawValue
         s["pairDisplay"] = model.settings.pairDisplay.rawValue
+        s["toolbarLabels"] = model.settings.toolbarLabels
         s["shownFile"] = model.current?.displayURL.lastPathComponent ?? ""
         s["layerImageWidth"] = findCanvas(viewerWindow?.contentView)?.layerImageWidth ?? -1
         s["backingScale"] = Double(viewerWindow?.backingScaleFactor ?? 0)

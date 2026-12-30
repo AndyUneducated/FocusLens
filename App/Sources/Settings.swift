@@ -12,6 +12,12 @@ enum PanelMode: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
+/// The pages of the Settings window.
+enum SettingsTab: String, CaseIterable, Identifiable {
+    case photos, interface, controls, general
+    var id: String { rawValue }
+}
+
 /// Which file of a merged RAW + rendered pair is put on screen.
 enum PairDisplay: String, CaseIterable, Identifiable {
     /// The RAW file, developed: the most detail and highlight range.
@@ -62,6 +68,10 @@ final class Settings {
     /// Show HDR photos with their highlights above SDR white, on displays that can.
     var showHDR: Bool { didSet { defaults.set(showHDR, forKey: "showHDR") } }
     var scrollMode: ScrollMode { didSet { defaults.set(scrollMode.rawValue, forKey: "scrollMode") } }
+    /// Toolbar switches show their names next to the icons, or the icons alone.
+    var toolbarLabels: Bool { didSet { defaults.set(toolbarLabels, forKey: "toolbarLabels") } }
+    /// The Settings page in front; not remembered between launches.
+    var settingsTab: SettingsTab = .photos
     var pairDisplay: PairDisplay { didSet { defaults.set(pairDisplay.rawValue, forKey: "pairDisplay") } }
     var mapLook: MapLook { didSet { defaults.set(mapLook.rawValue, forKey: "mapLook") } }
     var language: AppLanguage { didSet { defaults.set(language.rawValue, forKey: "language") } }
@@ -85,6 +95,7 @@ final class Settings {
         mergePairs = defaults.object(forKey: "mergePairs") as? Bool ?? true
         showHDR = defaults.object(forKey: "showHDR") as? Bool ?? true
         scrollMode = ScrollMode(rawValue: defaults.string(forKey: "scrollMode") ?? "") ?? .zoom
+        toolbarLabels = defaults.object(forKey: "toolbarLabels") as? Bool ?? false
         pairDisplay = PairDisplay(rawValue: defaults.string(forKey: "pairDisplay") ?? "") ?? .raw
         mapLook = MapLook(rawValue: defaults.string(forKey: "mapLook") ?? "") ?? .satellite
         language = AppLanguage(rawValue: defaults.string(forKey: "language") ?? "") ?? .system

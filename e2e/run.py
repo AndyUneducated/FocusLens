@@ -373,6 +373,12 @@ def scenario_demo():
         {"set": {"showSharpness": True}}, {"action": "last"}, {"wait": True}, {"sleep": 0.6}, {"snapshot": "floating-chinese"},
         {"state": "last"},
         {"setting": {"language": "english"}}, {"openSettings": True}, {"snapshotSettings": "settings"},
+        {"setting": {"settingsTab": "interface"}}, {"sleep": 0.4}, {"snapshotSettings": "settings-interface"},
+        {"setting": {"settingsTab": "controls"}}, {"sleep": 0.4}, {"snapshotSettings": "settings-controls"},
+        {"setting": {"settingsTab": "general"}}, {"sleep": 0.4}, {"snapshotSettings": "settings-general"},
+        {"setting": {"panelMode": "docked"}}, {"set": {"showSharpness": False}}, {"action": "first"}, {"wait": True},
+        {"state": "iconsOnly"}, {"sleep": 0.3}, {"snapshot": "toolbar-icons"},
+        {"setting": {"toolbarLabels": True}}, {"sleep": 0.5}, {"state": "withLabels"}, {"snapshot": "toolbar-labels"},
     ], timeout=300)
     if not s:
         return
@@ -388,6 +394,7 @@ def scenario_demo():
     check(sharp.get("detailAtFocus", 0) > 0.5, f"the subject is sharp ({sharp.get('detailAtFocus')})")
     check(sharp["texturedFraction"] < 0.8, "the smooth sky is reported as untextured, not blurred")
     check(s["last"]["index"] == 2, "three demo photos")
+    check(s["iconsOnly"]["toolbarLabels"] is False and s["withLabels"]["toolbarLabels"] is True, "the toolbar shows icons only by default, names on request")
 
     # The map engine is only loaded while the Location section is expanded and on screen.
     m = run("map", [

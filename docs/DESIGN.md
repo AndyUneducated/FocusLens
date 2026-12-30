@@ -305,6 +305,13 @@ Made by the implementer, open to change:
 - Copying a pair copies both files and keeps a shared base name; a clash appends " 2", " 3", ….
 - Copying into the photo's own folder is refused.
 
+### Toolbar and Settings
+
+The toolbar switches are icons in three groups: focus (focus point, sharp areas, soft areas),
+exposure (highlights, shadows) and display (100%, HDR). Names and keys appear on hover; a setting
+puts the names back next to the icons. Settings is four short pages (Photos, Interface, Controls,
+General) instead of one long form.
+
 ## Testing strategy
 
 - **Unit tests** cover parsing (including truncated input), orientation maths, pairing, copying,

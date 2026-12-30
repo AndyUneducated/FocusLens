@@ -26,6 +26,7 @@ enum L: CaseIterable {
     case clippedHighlights, clippedShadows, sensorClipped, lostInNoise, analysing, unavailable
     case legendUnrecoverable, legendRecoverable, legendRendered, legendSharp
     case setPairDisplay, setPairRAW, setPairRendered
+    case setTabPhotos, setTabInterface, setTabControls, setToolbarLabels, setToolbarLabelsHelp
     case setMap, setMapSatellite, setMapHybrid, setMapStandard
     case showHDR, hdrShown, hdrNotShown, hdrDisplay
     case softAreas, legendSoft, softShare, focusCheck, focusSharp, focusSlightlySoft, focusSoft
@@ -187,6 +188,11 @@ enum L: CaseIterable {
         case .setPanelMode: return "Position"
         case .setMergePairs: return "Treat RAW + HEIF/JPEG pairs as one photo"
         case .setMergePairsHelp: return "When on, files such as DSC01502.ARW and DSC01502.HIF appear as a single photo. The RAW file always feeds the exposure analysis."
+        case .setTabPhotos: return "Photos"
+        case .setTabInterface: return "Interface"
+        case .setTabControls: return "Controls"
+        case .setToolbarLabels: return "Show names in the toolbar"
+        case .setToolbarLabelsHelp: return "Off shows icons only; hold the pointer over one to see its name and key."
         case .setPairDisplay: return "For a pair, show"
         case .setPairRAW: return "The RAW file (most detail)"
         case .setPairRendered: return "The camera's HEIF / JPEG (colours as shot)"
@@ -357,6 +363,11 @@ enum L: CaseIterable {
         case .setPanelMode: return "位置"
         case .setMergePairs: return "把 RAW + HEIF/JPEG 同名文件视为一张照片"
         case .setMergePairsHelp: return "开启后，DSC01502.ARW 和 DSC01502.HIF 这样的文件只显示为一张照片，曝光分析始终使用 RAW 数据。"
+        case .setTabPhotos: return "照片"
+        case .setTabInterface: return "界面"
+        case .setTabControls: return "操作"
+        case .setToolbarLabels: return "工具栏显示文字"
+        case .setToolbarLabelsHelp: return "关闭时只显示图标；鼠标悬停在图标上可看到名称和快捷键。"
         case .setPairDisplay: return "合并的照片显示"
         case .setPairRAW: return "RAW 文件（细节最多）"
         case .setPairRendered: return "相机直出的 HEIF / JPEG（拍摄时的颜色）"
