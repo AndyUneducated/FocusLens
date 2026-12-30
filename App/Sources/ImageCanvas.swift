@@ -310,11 +310,16 @@ final class CanvasView: NSView {
 
     private func setLayerHDR(_ on: Bool) {
         layerWantsHDR = on
+        // `preferredDynamicRange` only exists in the macOS 26 SDK, so Xcode 16 must not see it.
+        #if compiler(>=6.2)
         if #available(macOS 26.0, *) {
             imageLayer.preferredDynamicRange = on ? .high : .standard
         } else {
             imageLayer.wantsExtendedDynamicRangeContent = on
         }
+        #else
+        imageLayer.wantsExtendedDynamicRangeContent = on
+        #endif
     }
     /// Width in pixels of the picture actually on the layer, for tests.
     var layerImageWidth: Int { (imageLayer.contents as! CGImage?)?.width ?? 0 }

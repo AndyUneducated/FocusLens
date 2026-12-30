@@ -29,4 +29,4 @@ jobs:
           set -o pipefail
           xcodegen generate
           xcodebuild -project FocusLens.xcodeproj -scheme FocusLens -configuration Release \
-            -derivedDataPath build CODE_SIGNING_ALLOWED=NO build | tail -3
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO build | grep -E ": error:|: warning: unre|BUILD (SUCCEEDED|FAILED)|failed"
