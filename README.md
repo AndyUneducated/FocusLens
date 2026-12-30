@@ -278,6 +278,14 @@ The mouse wheel zooms around the pointer by default. Settings can change it to m
 or next photo, or to do nothing. Pinch and `⌘`-scroll always zoom, double-click toggles 100% at the
 pointer, and drag pans.
 
+## Download
+
+Get `FocusLens-1.0.0.zip` from the [latest release](https://github.com/AndyUneducated/FocusLens/releases/latest),
+unzip it and move FocusLens to Applications. It needs macOS 15 or later on an Apple silicon Mac.
+
+The app is not notarized by Apple, so macOS blocks the first launch. Open it once, then go to
+System Settings › Privacy & Security and choose **Open Anyway**; or build it yourself as below.
+
 ## Build and run
 
 Requirements: macOS 15 or later, Xcode 16 or later, and [XcodeGen](https://github.com/yonaskolb/XcodeGen)
