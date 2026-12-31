@@ -5,7 +5,7 @@
 # FocusLens
 
 **See what your camera actually captured.**<br>
-A fast, read-only photo inspector for macOS: where the focus landed, what is truly sharp,<br>
+A fast, read-only photo inspector for macOS: where the focus landed, what is truly sharp,
 which highlights are gone for good, and every setting behind the shot.
 
 [**Download for macOS**](https://github.com/AndyUneducated/FocusLens/releases/latest) · [Keyboard](#keyboard) · [How it works](#how-the-analysis-works) · [Design notes](docs/DESIGN.md)
