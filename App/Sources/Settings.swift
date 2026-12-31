@@ -42,6 +42,8 @@ enum PhotoBackground: String, CaseIterable, Identifiable {
     case black
     var id: String { rawValue }
     var white: CGFloat { self == .black ? 0 : 0.07 }
+    /// The info panel goes with it: a shade lighter than the grey, or black with the black.
+    var panelWhite: CGFloat { self == .black ? 0 : 0.115 }
 }
 
 /// What turning the mouse wheel (or a two-finger scroll) over the photo does.

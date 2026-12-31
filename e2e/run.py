@@ -658,6 +658,7 @@ def scenario_guides():
         {"zoom": "fit"}, {"wait": True}, {"action": "next"}, {"wait": True}, {"sleep": 0.4}, snap("next"),
         {"key": "g"}, {"sleep": 0.3}, snap("offAgain"),
         {"setting": {"photoBackground": "black"}}, {"sleep": 0.3}, snap("black"), {"snapshot": "background-black"},
+        {"setting": {"panelMode": "floating"}}, {"sleep": 0.4}, {"snapshot": "background-black-floating"}, {"setting": {"panelMode": "docked"}},
         {"setting": {"photoBackground": "gray"}}, {"sleep": 0.3}, snap("grayAgain"),
     ])
     if not s:

@@ -41,7 +41,7 @@ struct ViewerView: View {
                     Divider()
                     InfoPanel()
                         .frame(width: Self.panelWidth)
-                        .background(Color(nsColor: NSColor(white: 0.115, alpha: 1)))
+                        .background(Color(nsColor: NSColor(white: settings.photoBackground.panelWhite, alpha: 1)))
                         .transition(.move(edge: .trailing))
                 }
             }
@@ -408,7 +408,14 @@ private struct FloatingPanel: View {
         .frame(width: ViewerView.panelWidth)
         .frame(maxHeight: 640)
         .fixedSize(horizontal: false, vertical: false)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
+        .background {
+            // Over the photo the panel is frosted glass, unless black was asked for.
+            if model.settings.photoBackground == .black {
+                RoundedRectangle(cornerRadius: 14).fill(.black)
+            } else {
+                RoundedRectangle(cornerRadius: 14).fill(.ultraThinMaterial)
+            }
+        }
         .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(.white.opacity(0.14)))
         .shadow(color: .black.opacity(0.35), radius: 18, y: 6)
         .padding(12)
