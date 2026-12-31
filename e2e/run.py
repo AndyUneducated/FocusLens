@@ -722,30 +722,32 @@ def scenario_readme():
     try:
         for name, source in README_PHOTOS.items():
             shutil.copy2(os.path.join(README_SAMPLES, source), os.path.join(folder, name))
-        # The focus frame is shown on the generated demo scene: the credited photos went through
-        # an editor, which drops the camera's focus record, and private photos stay private.
-        demo = os.path.join(OUT, "demo")
-        if not os.path.exists(os.path.join(demo, "DEMO_0003.HEIC")):
-            subprocess.run(["swift", os.path.join(ROOT, "scripts", "make-demo-photos.swift"), demo], check=True, capture_output=True)
+        # The credited photos went through an editor, which drops the camera's focus record, so
+        # the focus frame is shown on a camera original: the author's own Sony RAW + HEIF pair.
+        pair = ("DSC01502.ARW", "DSC01502.HIF")
+        have_pair = all(os.path.exists(sample(n)) for n in pair)
+        for name in pair if have_pair else ():
+            shutil.copy2(sample(name), os.path.join(folder, name.replace("DSC01502", "Street")))
         photo = lambda name: [{"open": os.path.join(folder, name)}, {"wait": True}, {"sleep": 0.7}]
         show = lambda **flags: [{"set": flags}, {"wait": True}, {"sleep": 0.8}]
         steps = [
             WINDOW, {"setting": {"language": "english", "photoBackground": "black", "collapsed": ["color", "file"]}},
-            *photo("London-1.jpg"), {"snapshot": "frame-1"},
-            *show(showSharpness=True), {"snapshot": "hero"},
-            *show(showSharpness=False, showSoft=True), {"snapshot": "frame-3"},
-            *show(showSoft=False, showHighlights=True), {"snapshot": "frame-4"},
-            *show(showHighlights=False, isActualSize=True), {"snapshot": "actual-size"},
-            *show(isActualSize=False), *photo("London-2.jpg"), *show(showSoft=True), {"snapshot": "soft"}, *show(showSoft=False),
-            *photo("Dolomites.jpg"), *show(showHighlights=True, showShadows=True), {"snapshot": "clipping"},
+            *photo("London-1.jpg"), {"activate": True}, {"snapshot": "frame-1"},
+            *show(showSharpness=True), {"activate": True}, {"snapshot": "hero"},
+            *show(showSharpness=False, showSoft=True), {"activate": True}, {"snapshot": "frame-3"},
+            *show(showSoft=False, showHighlights=True), {"activate": True}, {"snapshot": "frame-4"},
+            *show(showHighlights=False, isActualSize=True), {"activate": True}, {"snapshot": "actual-size"},
+            *show(isActualSize=False), *photo("London-2.jpg"), *show(showSoft=True), {"activate": True}, {"snapshot": "soft"}, *show(showSoft=False),
+            *photo("Dolomites.jpg"), *show(showHighlights=True, showShadows=True), {"activate": True}, {"snapshot": "clipping"},
             *show(showHighlights=False, showShadows=False),
-            *photo("Kirkjufell.jpg"), {"setting": {"guideKind": "thirds"}}, {"sleep": 0.4}, {"snapshot": "guides"},
+            *photo("Kirkjufell.jpg"), {"setting": {"guideKind": "thirds"}}, {"sleep": 0.4}, {"activate": True}, {"snapshot": "guides"},
             {"setting": {"showGuides": False}},
-            *photo("Aurora.jpg"), {"setting": {"panelMode": "floating", "language": "chinese"}}, {"sleep": 0.6}, {"snapshot": "floating-chinese"},
+            *photo("Aurora.jpg"), {"setting": {"panelMode": "floating", "language": "chinese"}}, {"sleep": 0.6}, {"activate": True}, {"snapshot": "floating-chinese"},
             {"setting": {"panelMode": "docked", "language": "english", "photoBackground": "gray"}},
         ]
-        steps += [{"open": os.path.join(demo, "DEMO_0001.HEIC")}, {"wait": True}, {"sleep": 0.7}, {"snapshot": "focus"}]
-        steps += [{"openSettings": True}, {"setting": {"settingsTab": "interface"}}, {"sleep": 0.5}, {"snapshotSettings": "settings"}]
+        if have_pair:
+            steps += [*photo("Street.HIF"), {"activate": True}, {"snapshot": "focus"}]
+        steps += [{"state": "end"}, {"openSettings": True}, {"setting": {"settingsTab": "interface"}}, {"sleep": 0.5}, {"snapshotSettings": "settings"}]
         s = run("readme", steps, timeout=400)
         images = os.path.join(ROOT, "docs", "images")
         taken = []
@@ -759,6 +761,7 @@ def scenario_readme():
         gif = os.path.join(images, "tour.gif")
         made = subprocess.run(["swift", os.path.join(ROOT, "e2e", "gif.swift"), gif, "1000", "1.4", *frames], capture_output=True, text=True)
         check(len(taken) >= 7, f"the README screenshots were retaken ({', '.join(taken)})")
+        check(s.get("end", {}).get("appActive") is True, "the window was the active one while the pictures were taken")
         check(made.returncode == 0 and os.path.exists(gif), f"the tour animation was written ({made.stderr.strip()[-200:]})")
     finally:
         shutil.rmtree(folder, ignore_errors=True)

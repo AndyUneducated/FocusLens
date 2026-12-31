@@ -200,6 +200,15 @@ enum E2ERunner {
                 try await Task.sleep(for: .milliseconds(60))
             } else if let seconds = step["sleep"] as? Double {
                 try await Task.sleep(for: .milliseconds(Int(seconds * 1000)))
+            } else if step["activate"] != nil {
+                // Pictures for people to look at want the window as it is in use: key, with its
+                // switches in the accent colour. Waits for the system to grant it.
+                for _ in 0..<40 where !(NSApp.isActive && viewerWindow?.isKeyWindow == true) {
+                    NSRunningApplication.current.activate(options: [.activateAllWindows])
+                    NSApp.activate(ignoringOtherApps: true)
+                    viewerWindow?.makeKeyAndOrderFront(nil)
+                    try await Task.sleep(for: .milliseconds(150))
+                }
             } else if let path = step["snapshot"] as? String {
                 try await Task.sleep(for: .milliseconds(250))
                 try snapshot(to: path)
@@ -374,6 +383,7 @@ enum E2ERunner {
         }
         s["guides"] = guides
         s["photoBackground"] = model.settings.photoBackground.rawValue
+        s["appActive"] = NSApp.isActive && viewerWindow?.isKeyWindow == true
         if let canvas = findCanvas(viewerWindow?.contentView), let color = canvas.layer?.backgroundColor,
            let grey = color.converted(to: CGColorSpaceCreateDeviceGray(), intent: .defaultIntent, options: nil)?.components?.first {
             s["canvasBackground"] = Double(grey)
