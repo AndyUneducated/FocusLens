@@ -37,6 +37,7 @@ enum L: CaseIterable {
     case copiedTo, copyFailed, copySameFolder, nothingToCopy
     case moveToTrash, trashConfirmTitle, trashConfirmBody, cancelButton, dontAskAgain, trashedToast, trashFailed, undoTrash, restoredToast, restoreFailed
     case setCopyFiles, setCopyBoth, setCopyRendered, setCopyRAW, setCopyFilesHelp, setConfirmDelete
+    case setBackground, setBackgroundGray, setBackgroundBlack
     case guides, guideKind, guideThirds, guideGrid, guideDiagonals, guideColumns, guideRows, guideSettings, setGuidesHelp
     // Settings
     case setGeneral, setPanel, setPanelMode, setDocked, setFloating, setFilmstrip, setShowPanel, setMergePairs, setMergePairsHelp
@@ -196,6 +197,9 @@ enum L: CaseIterable {
         case .setCopyRAW: return "Only the RAW"
         case .setCopyFilesHelp: return "Applies to a merged pair. A photo that is a single file is always copied as it is."
         case .setConfirmDelete: return "Ask before moving a photo to the Trash"
+        case .setBackground: return "Photo background"
+        case .setBackgroundGray: return "Dark grey"
+        case .setBackgroundBlack: return "Black"
         case .guides: return "Guide Lines"
         case .guideKind: return "Guide Line Type"
         case .guideThirds: return "Rule of Thirds"
@@ -407,6 +411,9 @@ enum L: CaseIterable {
         case .setCopyRAW: return "只复制 RAW"
         case .setCopyFilesHelp: return "只对合并的成对照片生效。单个文件的照片总是原样复制。"
         case .setConfirmDelete: return "移到废纸篓前先询问"
+        case .setBackground: return "照片背景"
+        case .setBackgroundGray: return "深灰"
+        case .setBackgroundBlack: return "纯黑"
         case .guides: return "参考线"
         case .guideKind: return "参考线类型"
         case .guideThirds: return "三分线"

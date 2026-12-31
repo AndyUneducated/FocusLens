@@ -645,7 +645,7 @@ def _report(label, state):
 
 
 def scenario_guides():
-    """Guide lines: thirds, equal parts and diagonals sit on the photo, follow zoom and the next photo, and G toggles them."""
+    """Guide lines: thirds, equal parts and diagonals sit on the photo, follow zoom and the next photo, G toggles them; grey or black background."""
     snap = lambda label: {"state": label}
     s = run("guides", [
         WINDOW, {"open": sample("DSC01502.HIF")}, {"wait": True}, {"sleep": 0.3}, snap("off"),
@@ -657,6 +657,8 @@ def scenario_guides():
         {"setting": {"guideKind": "thirds"}}, {"zoom": 250}, {"wait": True}, {"sleep": 0.4}, snap("zoomed"),
         {"zoom": "fit"}, {"wait": True}, {"action": "next"}, {"wait": True}, {"sleep": 0.4}, snap("next"),
         {"key": "g"}, {"sleep": 0.3}, snap("offAgain"),
+        {"setting": {"photoBackground": "black"}}, {"sleep": 0.3}, snap("black"), {"snapshot": "background-black"},
+        {"setting": {"photoBackground": "gray"}}, {"sleep": 0.3}, snap("grayAgain"),
     ])
     if not s:
         return
@@ -691,6 +693,10 @@ def scenario_guides():
     ok, got = on_photo(n, grid(3, 3))
     check(n["title"] != s["thirds"]["title"] and n["guides"]["shown"] and ok, "the guides stay on for the next photo and fit its shape")
     check(not s["offAgain"]["guides"]["shown"] and s["offAgain"]["guides"]["lines"] == [], "G hides them again")
+    check(s["off"]["photoBackground"] == "gray" and 0.05 < s["off"]["canvasBackground"] < 0.09,
+          f"the photo sits on dark grey by default ({s['off']['canvasBackground']:.3f})")
+    check(s["black"]["canvasBackground"] == 0, f"the black background is pure black ({s['black']['canvasBackground']})")
+    check(0.05 < s["grayAgain"]["canvasBackground"] < 0.09, "and it goes back to grey")
 
 
 def scenario_scale():

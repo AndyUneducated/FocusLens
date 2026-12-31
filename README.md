@@ -52,6 +52,7 @@ quickly, which ones are sharp, focused where you meant, and exposed within what 
 - Optional filmstrip, 100% zoom that jumps to the focus point, pinch and scroll to zoom and pan
 - Zoom from "fits the window" to 800%, with a slider and presets in the toolbar; the next photo
   can keep the same zoom and position, or the same zoom at its own focus point
+- The photo sits on dark grey or, if you prefer, pure black
 - Guide lines over the photo: rule of thirds, equal parts with your own number of columns and
   rows (2 by 2 is a centre cross), or diagonals; they follow the photo through zooming
 
@@ -312,7 +313,7 @@ keep the zoom and go to each photo's focus point.
 
 ## Download
 
-Get `FocusLens-1.5.0.zip` from the [latest release](https://github.com/AndyUneducated/FocusLens/releases/latest),
+Get `FocusLens-1.6.0.zip` from the [latest release](https://github.com/AndyUneducated/FocusLens/releases/latest),
 unzip it and move FocusLens to Applications. It needs macOS 15 or later on an Apple silicon Mac.
 
 The app is not notarized by Apple, so macOS blocks the first launch. Open it once, then go to

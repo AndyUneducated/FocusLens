@@ -62,6 +62,12 @@ struct SettingsView: View {
                 Button(lang.text(.setResetLayout)) { settings.resetPanelLayout() }
             }
             Section {
+                Picker(lang.text(.setBackground), selection: $settings.photoBackground) {
+                    Text(lang.text(.setBackgroundGray)).tag(PhotoBackground.gray)
+                    Text(lang.text(.setBackgroundBlack)).tag(PhotoBackground.black)
+                }
+            }
+            Section {
                 HStack(spacing: 14) {
                     ForEach(GuideLines.Kind.allCases) { kind in
                         GuideCard(title: lang.text(kind.title), selected: settings.guideKind == kind,

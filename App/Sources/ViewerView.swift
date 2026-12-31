@@ -29,7 +29,7 @@ struct ViewerView: View {
                         }
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .background(Color(nsColor: NSColor(white: 0.07, alpha: 1)))
+                        .background(Color(nsColor: NSColor(white: settings.photoBackground.white, alpha: 1)))
                         .accessibilityIdentifier("decodeFailed")
                     }
                     navigationArrows
@@ -50,7 +50,7 @@ struct ViewerView: View {
                 Filmstrip()
             }
         }
-        .background(Color(nsColor: NSColor(white: 0.07, alpha: 1)))
+        .background(Color(nsColor: NSColor(white: settings.photoBackground.white, alpha: 1)))
         .navigationTitle(model.windowTitle)
         .navigationSubtitle(subtitle)
         .toolbar { toolbarContent }
@@ -78,7 +78,7 @@ struct ViewerView: View {
         } else {
             ImageCanvas(
                 content: canvasContent,
-                scrollMode: settings.scrollMode,
+                scrollMode: settings.scrollMode, background: settings.photoBackground,
                 onZoomState: { state in model.zoomReported(state) },
                 onNeedsFullResolution: { model.requestFullResolution() },
                 onZoomChange: { percent in showZoom(percent) },

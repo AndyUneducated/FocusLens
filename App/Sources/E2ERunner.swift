@@ -135,6 +135,7 @@ enum E2ERunner {
                     case "settingsTab": model.settings.settingsTab = SettingsTab(rawValue: value as? String ?? "") ?? .photos
                     case "mapLook": model.settings.mapLook = MapLook(rawValue: value as? String ?? "") ?? .satellite
                     case "photoChangeZoom": model.settings.photoChangeZoom = PhotoChangeZoom(rawValue: value as? String ?? "") ?? .fit
+                    case "photoBackground": model.settings.photoBackground = PhotoBackground(rawValue: value as? String ?? "") ?? .gray
                     case "showGuides": model.settings.showGuides = value as? Bool ?? false
                     case "guideKind": model.settings.chooseGuide(GuideLines.Kind(rawValue: value as? String ?? "") ?? .thirds)
                     case "guideColumns": model.settings.setGuideGrid(columns: value as? Int ?? 4)
@@ -372,6 +373,11 @@ enum E2ERunner {
             guides["lines"] = canvas.guideSegments.map { [Double($0.from.x), Double($0.from.y), Double($0.to.x), Double($0.to.y)] }
         }
         s["guides"] = guides
+        s["photoBackground"] = model.settings.photoBackground.rawValue
+        if let canvas = findCanvas(viewerWindow?.contentView), let color = canvas.layer?.backgroundColor,
+           let grey = color.converted(to: CGColorSpaceCreateDeviceGray(), intent: .defaultIntent, options: nil)?.components?.first {
+            s["canvasBackground"] = Double(grey)
+        }
         s["mapLook"] = model.settings.mapLook.rawValue
         s["pairDisplay"] = model.settings.pairDisplay.rawValue
         s["shownFile"] = model.current?.displayURL.lastPathComponent ?? ""

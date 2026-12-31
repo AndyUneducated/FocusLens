@@ -51,6 +51,7 @@ struct ZoomState: Equatable {
 struct ImageCanvas: NSViewRepresentable {
     var content: CanvasContent
     var scrollMode: ScrollMode = .zoom
+    var background: PhotoBackground = .gray
     /// Called (after the fact, never during a view update) whenever the zoom on screen changes.
     var onZoomState: (ZoomState) -> Void = { _ in }
     /// Called when the zoom shows more detail than the picture in `content` holds.
@@ -69,12 +70,14 @@ struct ImageCanvas: NSViewRepresentable {
         view.onZoomChange = onZoomChange
         view.onNavigate = onNavigate
         view.scrollMode = scrollMode
+        view.backgroundWhite = background.white
         return view
     }
 
     func updateNSView(_ view: CanvasView, context: Context) {
         view.onNavigate = onNavigate
         view.scrollMode = scrollMode
+        view.backgroundWhite = background.white
         view.onZoomState = onZoomState
         view.onNeedsFullResolution = onNeedsFullResolution
         view.onZoomChange = onZoomChange
@@ -120,6 +123,17 @@ final class CanvasView: NSView {
     /// Where the guide lines were last drawn, in view coordinates, for tests.
     private(set) var guideSegments: [GuideLines.Segment] = []
 
+    /// Brightness of what surrounds the photo, 0 (black) to 1.
+    var backgroundWhite: CGFloat = 0.07 {
+        didSet {
+            guard backgroundWhite != oldValue else { return }
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            layer?.backgroundColor = NSColor(white: backgroundWhite, alpha: 1).cgColor
+            CATransaction.commit()
+        }
+    }
+
     private var content = CanvasContent(pixelSize: .zero)
     /// Screen points per photo pixel. `nil` means "fit the window".
     private var scale: CGFloat?
@@ -130,7 +144,7 @@ final class CanvasView: NSView {
     override init(frame: NSRect) {
         super.init(frame: frame)
         wantsLayer = true
-        layer?.backgroundColor = NSColor(white: 0.07, alpha: 1).cgColor
+        layer?.backgroundColor = NSColor(white: backgroundWhite, alpha: 1).cgColor
         layer?.masksToBounds = true
         contentLayer.anchorPoint = .zero
         layer?.addSublayer(contentLayer)

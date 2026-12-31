@@ -34,6 +34,16 @@ enum MapLook: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
+/// What surrounds the photo where it does not fill the window.
+enum PhotoBackground: String, CaseIterable, Identifiable {
+    /// Near-black grey: the edge of a dark photo stays visible.
+    case gray
+    /// Pure black: nothing but the photo gives off light.
+    case black
+    var id: String { rawValue }
+    var white: CGFloat { self == .black ? 0 : 0.07 }
+}
+
 /// What turning the mouse wheel (or a two-finger scroll) over the photo does.
 enum ScrollMode: String, CaseIterable, Identifiable {
     /// Nothing, except panning a photo that is already zoomed in.
@@ -97,6 +107,7 @@ final class Settings {
     var settingsTab: SettingsTab = .photos
     var pairDisplay: PairDisplay { didSet { defaults.set(pairDisplay.rawValue, forKey: "pairDisplay"); if pairDisplay != oldValue { onGroupingChange?() } } }
     var mapLook: MapLook { didSet { defaults.set(mapLook.rawValue, forKey: "mapLook") } }
+    var photoBackground: PhotoBackground { didSet { defaults.set(photoBackground.rawValue, forKey: "photoBackground") } }
     var language: AppLanguage { didSet { defaults.set(language.rawValue, forKey: "language") } }
     var copyDestinationPath: String { didSet { defaults.set(copyDestinationPath, forKey: "copyDestination") } }
     var sectionOrder: [PanelSection] { didSet { defaults.set(sectionOrder.map(\.rawValue), forKey: "sectionOrder") } }
@@ -127,6 +138,7 @@ final class Settings {
         guideRows = GuideLines.clamp(defaults.object(forKey: "guideRows") as? Int ?? 4)
         pairDisplay = PairDisplay(rawValue: defaults.string(forKey: "pairDisplay") ?? "") ?? .raw
         mapLook = MapLook(rawValue: defaults.string(forKey: "mapLook") ?? "") ?? .satellite
+        photoBackground = PhotoBackground(rawValue: defaults.string(forKey: "photoBackground") ?? "") ?? .gray
         language = AppLanguage(rawValue: defaults.string(forKey: "language") ?? "") ?? .system
         copyDestinationPath = defaults.string(forKey: "copyDestination")
             ?? FileManager.default.urls(for: .desktopDirectory, in: .userDomainMask).first?.path
