@@ -676,4 +676,18 @@ final class AnalysisTests: XCTestCase {
         XCTAssertEqual(wild.rows, 2)
         XCTAssertEqual(wild.segments.count, 19 + 1)
     }
+
+    func testEditingSoftwareIsNotCalledFirmware() {
+        var camera = Camera()
+        for firmware in ["ILCE-7RM5 v4.00", "27.3", "Ver.1.00", "Digital Camera X-T2 Ver2.00"] {
+            camera.software = firmware
+            XCTAssertFalse(camera.softwareIsEditor, firmware)
+        }
+        for editor in ["Adobe Photoshop 25.7 (Macintosh)", "Adobe Photoshop Lightroom 6.0 (Macintosh)", "Capture One 23 Macintosh", "GIMP 2.10.34"] {
+            camera.software = editor
+            XCTAssertTrue(camera.softwareIsEditor, editor)
+        }
+        camera.software = nil
+        XCTAssertFalse(camera.softwareIsEditor)
+    }
 }

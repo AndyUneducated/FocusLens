@@ -34,7 +34,7 @@ enum MapLook: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
-/// What surrounds the photo where it does not fill the window.
+/// The window's look: what surrounds the photo, and with it the panel, filmstrip and toolbar.
 enum PhotoBackground: String, CaseIterable, Identifiable {
     /// Near-black grey: the edge of a dark photo stays visible.
     case gray
@@ -44,6 +44,7 @@ enum PhotoBackground: String, CaseIterable, Identifiable {
     var white: CGFloat { self == .black ? 0 : 0.07 }
     /// The info panel goes with it: a shade lighter than the grey, or black with the black.
     var panelWhite: CGFloat { self == .black ? 0 : 0.115 }
+    var stripWhite: CGFloat { self == .black ? 0 : 0.10 }
 }
 
 /// What turning the mouse wheel (or a two-finger scroll) over the photo does.

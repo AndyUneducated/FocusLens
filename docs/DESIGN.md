@@ -350,6 +350,12 @@ on the photo (`GuideLines` in the kit returns them as fractions), drawn by the c
 photo's rectangle at a constant hairline width and snapped to device pixels, so they sit on the
 same parts of the picture at any zoom. They are screen-only and never reach a copied file.
 
+Appearance is one choice, dark grey or black, and it covers everything around the photo: the
+canvas, the docked or floating info panel, the filmstrip, the toolbar and the seams between
+them, which disappear in black so the window is one surface. Only the small things that float on
+the photo (zoom badge, legend, arrows) stay translucent, since an opaque block would hide
+picture. The Settings window is its own window and keeps the system look.
+
 An option has one home. HDR on/off lives in the toolbar and on `R`, so it is not repeated in the
 Settings window.
 

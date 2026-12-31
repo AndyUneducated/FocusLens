@@ -700,6 +700,70 @@ def scenario_guides():
     check(0.05 < s["grayAgain"]["canvasBackground"] < 0.09, "and it goes back to grey")
 
 
+# The pictures the README shows. They are other people's photographs under free licences (see
+# "Photo credits" in the README), kept outside the repository; only screenshots are committed.
+README_SAMPLES = os.path.expanduser(os.environ.get("FOCUSLENS_README_SAMPLES", "~/Pictures/FocusLens-samples"))
+README_PHOTOS = {
+    "London-1.jpg": "A/AR700201-Edit.jpg",
+    "London-2.jpg": "B/AR700211-Edit.jpg",
+    "Dolomites.jpg": "C/Dolomite Mountains, Italy (Unsplash fuT-m1yzUG4).jpg",
+    "Kirkjufell.jpg": "D/Iceland (Unsplash 8yqk7jWIacs).jpg",
+    "Aurora.jpg": "E/Reflecting the sky (Unsplash).jpg",
+}
+
+
+def scenario_readme():
+    """Retakes the README's screenshots and its animation from the credited sample photos (opt-in)."""
+    missing = [v for v in README_PHOTOS.values() if not os.path.exists(os.path.join(README_SAMPLES, v))]
+    if missing:
+        print(f"    SKIPPED: missing from {README_SAMPLES}: {', '.join(missing)}")
+        return
+    folder = tempfile.mkdtemp(prefix="focuslens-readme-")
+    try:
+        for name, source in README_PHOTOS.items():
+            shutil.copy2(os.path.join(README_SAMPLES, source), os.path.join(folder, name))
+        # The focus frame is shown on the generated demo scene: the credited photos went through
+        # an editor, which drops the camera's focus record, and private photos stay private.
+        demo = os.path.join(OUT, "demo")
+        if not os.path.exists(os.path.join(demo, "DEMO_0003.HEIC")):
+            subprocess.run(["swift", os.path.join(ROOT, "scripts", "make-demo-photos.swift"), demo], check=True, capture_output=True)
+        photo = lambda name: [{"open": os.path.join(folder, name)}, {"wait": True}, {"sleep": 0.7}]
+        show = lambda **flags: [{"set": flags}, {"wait": True}, {"sleep": 0.8}]
+        steps = [
+            WINDOW, {"setting": {"language": "english", "photoBackground": "black", "collapsed": ["color", "file"]}},
+            *photo("London-1.jpg"), {"snapshot": "frame-1"},
+            *show(showSharpness=True), {"snapshot": "hero"},
+            *show(showSharpness=False, showSoft=True), {"snapshot": "frame-3"},
+            *show(showSoft=False, showHighlights=True), {"snapshot": "frame-4"},
+            *show(showHighlights=False, isActualSize=True), {"snapshot": "actual-size"},
+            *show(isActualSize=False), *photo("London-2.jpg"), *show(showSoft=True), {"snapshot": "soft"}, *show(showSoft=False),
+            *photo("Dolomites.jpg"), *show(showHighlights=True, showShadows=True), {"snapshot": "clipping"},
+            *show(showHighlights=False, showShadows=False),
+            *photo("Kirkjufell.jpg"), {"setting": {"guideKind": "thirds"}}, {"sleep": 0.4}, {"snapshot": "guides"},
+            {"setting": {"showGuides": False}},
+            *photo("Aurora.jpg"), {"setting": {"panelMode": "floating", "language": "chinese"}}, {"sleep": 0.6}, {"snapshot": "floating-chinese"},
+            {"setting": {"panelMode": "docked", "language": "english", "photoBackground": "gray"}},
+        ]
+        steps += [{"open": os.path.join(demo, "DEMO_0001.HEIC")}, {"wait": True}, {"sleep": 0.7}, {"snapshot": "focus"}]
+        steps += [{"openSettings": True}, {"setting": {"settingsTab": "interface"}}, {"sleep": 0.5}, {"snapshotSettings": "settings"}]
+        s = run("readme", steps, timeout=400)
+        images = os.path.join(ROOT, "docs", "images")
+        taken = []
+        for name in ("hero", "actual-size", "soft", "clipping", "guides", "floating-chinese", "focus", "settings"):
+            source = os.path.join(OUT, f"readme-{name}.png")
+            if os.path.exists(source):
+                # Half size is plenty for a web page and keeps the repository small.
+                subprocess.run(["sips", "-Z", "1800", source, "--out", os.path.join(images, f"{name}.png")], capture_output=True)
+                taken.append(name)
+        frames = [os.path.join(OUT, f"readme-{n}.png") for n in ("frame-1", "hero", "frame-3", "frame-4", "actual-size")]
+        gif = os.path.join(images, "tour.gif")
+        made = subprocess.run(["swift", os.path.join(ROOT, "e2e", "gif.swift"), gif, "1000", "1.4", *frames], capture_output=True, text=True)
+        check(len(taken) >= 7, f"the README screenshots were retaken ({', '.join(taken)})")
+        check(made.returncode == 0 and os.path.exists(gif), f"the tour animation was written ({made.stderr.strip()[-200:]})")
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
 def scenario_scale():
     """Scale: launch time, a 1500-photo folder, and holding the arrow key through 60 MP pairs."""
     demo = os.path.join(OUT, "demo", "DEMO_0001.HEIC")
@@ -789,6 +853,7 @@ SCENARIOS = {
     "zoom": scenario_zoom,
     "delete": scenario_delete,
     "guides": scenario_guides,
+    "readme": scenario_readme,
     "browse": scenario_browse,
     "speed": scenario_speed,
     "keyboard": scenario_keyboard,
@@ -812,7 +877,7 @@ def main():
     global SAMPLES
     source = SAMPLES
     missing = [n for n in NAMES if not os.path.exists(os.path.join(source, n))]
-    selected = args or [n for n in SCENARIOS if n != "scale"]
+    selected = args or [n for n in SCENARIOS if n not in ("scale", "readme")]
     # The app is never pointed at the user's own folder. It runs on clones of the four sample
     # files in a folder of its own, which holds exactly those files whatever else sits beside
     # the originals. On APFS a clone is instant and takes no space.
@@ -826,7 +891,7 @@ def main():
                 shutil.copy2(os.path.join(source, n), os.path.join(SAMPLES, n))
     try:
         for name in selected:
-            if missing and name not in ("demo", "scale"):
+            if missing and name not in ("demo", "scale", "readme"):
                 print(f"[{name}] SKIPPED: sample files missing from {source}: {', '.join(missing)}")
                 continue
             print(f"[{name}] {SCENARIOS[name].__doc__.strip()}")

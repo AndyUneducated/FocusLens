@@ -38,7 +38,7 @@ struct ViewerView: View {
                     toastView
                 }
                 if settings.showPanel, settings.panelMode == .docked, model.current != nil {
-                    Divider()
+                    seam
                     InfoPanel()
                         .frame(width: Self.panelWidth)
                         .background(Color(nsColor: NSColor(white: settings.photoBackground.panelWhite, alpha: 1)))
@@ -46,11 +46,13 @@ struct ViewerView: View {
                 }
             }
             if settings.showFilmstrip, model.photos.count > 1 {
-                Divider()
+                seam
                 Filmstrip()
             }
         }
         .background(Color(nsColor: NSColor(white: settings.photoBackground.white, alpha: 1)))
+        .toolbarBackground(black ? AnyShapeStyle(Color.black) : AnyShapeStyle(.bar), for: .windowToolbar)
+        .toolbarBackground(black ? .visible : .automatic, for: .windowToolbar)
         .navigationTitle(model.windowTitle)
         .navigationSubtitle(subtitle)
         .toolbar { toolbarContent }
@@ -86,6 +88,14 @@ struct ViewerView: View {
             )
             .accessibilityIdentifier("canvas")
         }
+    }
+
+    private var black: Bool { settings.photoBackground == .black }
+
+    /// The line between the photo and what is docked beside it. With the black look there is
+    /// none: everything around the photo is one black surface.
+    @ViewBuilder private var seam: some View {
+        if !black { Divider() }
     }
 
     private var canvasContent: CanvasContent {

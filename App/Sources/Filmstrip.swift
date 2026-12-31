@@ -22,7 +22,7 @@ struct Filmstrip: View {
             }
             .scrollIndicators(.never)
             .frame(height: Self.height)
-            .background(Color(nsColor: NSColor(white: 0.10, alpha: 1)))
+            .background(Color(nsColor: NSColor(white: model.settings.photoBackground.stripWhite, alpha: 1)))
             .onChange(of: model.index, initial: true) { _, _ in
                 guard let id = model.current?.id else { return }
                 withAnimation(.easeOut(duration: 0.18)) { proxy.scrollTo(id, anchor: .center) }

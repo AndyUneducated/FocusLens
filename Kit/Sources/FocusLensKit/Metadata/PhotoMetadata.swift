@@ -102,6 +102,15 @@ public struct Camera: Equatable, Sendable {
     public var software: String?
     public init() {}
 
+    /// True when `software` names a program the photo went through after the camera, not the
+    /// camera's own firmware. A file saved by an editor records the editor there.
+    public var softwareIsEditor: Bool {
+        guard let software = software?.lowercased() else { return false }
+        let editors = ["adobe", "photoshop", "lightroom", "capture one", "gimp", "affinity", "darktable", "rawtherapee", "dxo",
+                       "luminar", "pixelmator", "snapseed", "vsco", "on1", "acdsee", "paint", "photos ", "preview", "imagemagick"]
+        return editors.contains { software.contains($0) }
+    }
+
     /// "Sony ILCE-7RM5" style name without the brand repeated.
     public var displayName: String? {
         guard let model else { return make }

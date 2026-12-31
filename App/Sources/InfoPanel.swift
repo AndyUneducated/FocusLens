@@ -118,7 +118,7 @@ struct InfoPanel: View {
                 VStack(alignment: .leading, spacing: 5) {
                     KeyValueRow(key: lang.text(.camera), value: m.camera.displayName)
                     KeyValueRow(key: lang.text(.lens), value: m.camera.lens)
-                    KeyValueRow(key: lang.text(.software), value: m.camera.software)
+                    KeyValueRow(key: lang.text(m.camera.softwareIsEditor ? .editingSoftware : .software), value: m.camera.software)
                 }
             case .pixels:
                 VStack(alignment: .leading, spacing: 5) {
