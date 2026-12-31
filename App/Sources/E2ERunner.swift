@@ -135,6 +135,10 @@ enum E2ERunner {
                     case "settingsTab": model.settings.settingsTab = SettingsTab(rawValue: value as? String ?? "") ?? .photos
                     case "mapLook": model.settings.mapLook = MapLook(rawValue: value as? String ?? "") ?? .satellite
                     case "photoChangeZoom": model.settings.photoChangeZoom = PhotoChangeZoom(rawValue: value as? String ?? "") ?? .fit
+                    case "showGuides": model.settings.showGuides = value as? Bool ?? false
+                    case "guideKind": model.settings.chooseGuide(GuideLines.Kind(rawValue: value as? String ?? "") ?? .thirds)
+                    case "guideColumns": model.settings.setGuideGrid(columns: value as? Int ?? 4)
+                    case "guideRows": model.settings.setGuideGrid(rows: value as? Int ?? 4)
                     case "scrollMode": model.settings.scrollMode = ScrollMode(rawValue: value as? String ?? "") ?? .zoom
                     case "language": model.settings.language = AppLanguage(rawValue: value as? String ?? "") ?? .system
                     case "copyFiles": model.settings.copyFiles = PairFiles(rawValue: value as? String ?? "") ?? .both
@@ -218,7 +222,7 @@ enum E2ERunner {
             "right": (String(UnicodeScalar(NSRightArrowFunctionKey)!), 124, [.function, .numericPad]),
             "left": (String(UnicodeScalar(NSLeftArrowFunctionKey)!), 123, [.function, .numericPad]),
             "space": (" ", 49, []),
-            "f": ("f", 3, []), "s": ("s", 1, []), "o": ("o", 31, []), "r": ("r", 15, []), "h": ("h", 4, []), "d": ("d", 2, []), "b": ("b", 11, []), "z": ("z", 6, []),
+            "f": ("f", 3, []), "s": ("s", 1, []), "o": ("o", 31, []), "r": ("r", 15, []), "h": ("h", 4, []), "d": ("d", 2, []), "b": ("b", 11, []), "z": ("z", 6, []), "g": ("g", 5, []),
             "cmd-i": ("i", 34, [.command]), "cmd-t": ("t", 17, [.command]),
             "cmd-plus": ("=", 24, [.command]), "cmd-minus": ("-", 27, [.command]), "cmd-0": ("0", 29, [.command]),
         ]
@@ -360,6 +364,14 @@ enum E2ERunner {
         // What the toolbar shows, which must agree with the canvas.
         s["zoom"] = ["percent": model.zoom.percent, "fitPercent": model.zoom.fitPercent, "isFit": model.zoom.isFit, "isActual": model.zoom.isActual]
         s["photoChangeZoom"] = model.settings.photoChangeZoom.rawValue
+        var guides: [String: Any] = ["shown": model.settings.showGuides, "kind": model.settings.guideKind.rawValue,
+                                     "columns": model.settings.guideColumns, "rows": model.settings.guideRows]
+        if let canvas = findCanvas(viewerWindow?.contentView) {
+            let r = canvas.photoRect
+            guides["photoRect"] = [Double(r.minX), Double(r.minY), Double(r.width), Double(r.height)]
+            guides["lines"] = canvas.guideSegments.map { [Double($0.from.x), Double($0.from.y), Double($0.to.x), Double($0.to.y)] }
+        }
+        s["guides"] = guides
         s["mapLook"] = model.settings.mapLook.rawValue
         s["pairDisplay"] = model.settings.pairDisplay.rawValue
         s["shownFile"] = model.current?.displayURL.lastPathComponent ?? ""

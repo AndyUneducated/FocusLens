@@ -646,4 +646,34 @@ final class AnalysisTests: XCTestCase {
         XCTAssertEqual(alphas.max(), 255)
         XCTAssertEqual(alphas.min(), 0, "the clear half stays clear instead of turning black")
     }
+
+    func testGuideLinesCutThePhotoIntoEqualParts() {
+        let thirds = GuideLines(kind: .thirds, columns: 9, rows: 9).segments
+        XCTAssertEqual(thirds.count, 4, "thirds ignore the grid's own numbers")
+        let uprights: [CGFloat] = thirds.filter { $0.from.x == $0.to.x }.map(\.from.x).sorted()
+        XCTAssertEqual(uprights.count, 2)
+        XCTAssertEqual(uprights[0], 1.0 / 3, accuracy: 1e-9)
+        XCTAssertEqual(uprights[1], 2.0 / 3, accuracy: 1e-9)
+        let grid = GuideLines(kind: .grid, columns: 6, rows: 4).segments
+        XCTAssertEqual(grid.count, 5 + 3)
+        XCTAssertEqual(grid.filter { $0.from.x == $0.to.x }.count, 5, "five upright lines make six columns")
+        for line in grid {
+            let upright = line.from.x == line.to.x
+            let start: CGFloat = upright ? line.from.y : line.from.x
+            let end: CGFloat = upright ? line.to.y : line.to.x
+            XCTAssertEqual(start, 0, "every line runs edge to edge")
+            XCTAssertEqual(end, 1, "every line runs edge to edge")
+        }
+        let cross = GuideLines(kind: .grid, columns: 2, rows: 2).segments
+        XCTAssertEqual(cross, [GuideLines.Segment(from: CGPoint(x: 0.5, y: 0), to: CGPoint(x: 0.5, y: 1)),
+                               GuideLines.Segment(from: CGPoint(x: 0, y: 0.5), to: CGPoint(x: 1, y: 0.5))])
+        XCTAssertEqual(GuideLines(kind: .diagonals).segments.count, 2)
+    }
+
+    func testGuideLinePartsStayInRange() {
+        let wild = GuideLines(kind: .grid, columns: 500, rows: -3)
+        XCTAssertEqual(wild.columns, 20)
+        XCTAssertEqual(wild.rows, 2)
+        XCTAssertEqual(wild.segments.count, 19 + 1)
+    }
 }

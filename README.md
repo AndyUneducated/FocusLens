@@ -52,6 +52,8 @@ quickly, which ones are sharp, focused where you meant, and exposed within what 
 - Optional filmstrip, 100% zoom that jumps to the focus point, pinch and scroll to zoom and pan
 - Zoom from "fits the window" to 800%, with a slider and presets in the toolbar; the next photo
   can keep the same zoom and position, or the same zoom at its own focus point
+- Guide lines over the photo: rule of thirds, equal parts with your own number of columns and
+  rows (2 by 2 is a centre cross), or diagonals; they follow the photo through zooming
 
 **Information panel**
 - Docked at the side or floating over the photo; every section collapses to a one-line summary
@@ -299,6 +301,7 @@ Moving to a neighbouring photo is served from the prefetch cache and paints in t
 | `⌘O` | Open… | `⌘,` | Settings |
 | `⌘+` `⌘−` | Zoom in / out | `⌘0` | Fit the window |
 | `⌘⌫` | Move to Trash | `⌘Z` | Put the last deleted photo back |
+| `G` | Guide lines on / off | | |
 
 The mouse wheel zooms around the pointer by default. Settings can change it to move to the previous
 or next photo, or to do nothing. Pinch and `⌘`-scroll always zoom, double-click toggles 100% at the
@@ -309,7 +312,7 @@ keep the zoom and go to each photo's focus point.
 
 ## Download
 
-Get `FocusLens-1.4.0.zip` from the [latest release](https://github.com/AndyUneducated/FocusLens/releases/latest),
+Get `FocusLens-1.5.0.zip` from the [latest release](https://github.com/AndyUneducated/FocusLens/releases/latest),
 unzip it and move FocusLens to Applications. It needs macOS 15 or later on an Apple silicon Mac.
 
 The app is not notarized by Apple, so macOS blocks the first launch. Open it once, then go to
@@ -352,6 +355,7 @@ asserts on both. Scenarios:
 | `keyboard` | Real key events through the menu shortcuts |
 | `scroll` | Real wheel events in each of the three mouse-wheel modes |
 | `delete` | Move to Trash and Undo on copies in a temporary folder (pairs and single files), and which files Copy To takes |
+| `guides` | Guide lines: thirds, equal parts and diagonals land on the photo's own fractions, stay there at 250% and on the next photo, parts stay within 2–20 |
 | `zoom` | The wheel notch by notch from fit through 100% to the 800% limit and back, the toolbar zoom control, keeping the zoom between photos |
 | `fidelity` | The pixels the window really shows against a reference rendering of the file, at fit, at a wheel-zoomed size and at 100% |
 | `speed` | Cold-open timings per format, instant prefetched neighbours, rapid key presses |

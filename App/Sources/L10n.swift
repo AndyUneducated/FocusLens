@@ -37,6 +37,7 @@ enum L: CaseIterable {
     case copiedTo, copyFailed, copySameFolder, nothingToCopy
     case moveToTrash, trashConfirmTitle, trashConfirmBody, cancelButton, dontAskAgain, trashedToast, trashFailed, undoTrash, restoredToast, restoreFailed
     case setCopyFiles, setCopyBoth, setCopyRendered, setCopyRAW, setCopyFilesHelp, setConfirmDelete
+    case guides, guideKind, guideThirds, guideGrid, guideDiagonals, guideColumns, guideRows, guideSettings, setGuidesHelp
     // Settings
     case setGeneral, setPanel, setPanelMode, setDocked, setFloating, setFilmstrip, setShowPanel, setMergePairs, setMergePairsHelp
     case setScroll, setScrollNone, setScrollZoom, setScrollNavigate, setScrollHelp
@@ -195,6 +196,15 @@ enum L: CaseIterable {
         case .setCopyRAW: return "Only the RAW"
         case .setCopyFilesHelp: return "Applies to a merged pair. A photo that is a single file is always copied as it is."
         case .setConfirmDelete: return "Ask before moving a photo to the Trash"
+        case .guides: return "Guide Lines"
+        case .guideKind: return "Guide Line Type"
+        case .guideThirds: return "Rule of Thirds"
+        case .guideGrid: return "Equal Parts"
+        case .guideDiagonals: return "Diagonals"
+        case .guideColumns: return "Columns"
+        case .guideRows: return "Rows"
+        case .guideSettings: return "Guide Line Settings…"
+        case .setGuidesHelp: return "Show or hide them with G or the toolbar. Two columns by two rows gives a centre cross. Guide lines are only drawn on screen and never appear in a copy."
         case .copyFailed: return "Copy failed: %@"
         case .copySameFolder: return "The destination is the photo's own folder. Choose another folder in Settings."
         case .nothingToCopy: return "No photo to copy"
@@ -397,6 +407,15 @@ enum L: CaseIterable {
         case .setCopyRAW: return "只复制 RAW"
         case .setCopyFilesHelp: return "只对合并的成对照片生效。单个文件的照片总是原样复制。"
         case .setConfirmDelete: return "移到废纸篓前先询问"
+        case .guides: return "参考线"
+        case .guideKind: return "参考线类型"
+        case .guideThirds: return "三分线"
+        case .guideGrid: return "多等分线"
+        case .guideDiagonals: return "对角线"
+        case .guideColumns: return "列"
+        case .guideRows: return "行"
+        case .guideSettings: return "参考线设置…"
+        case .setGuidesHelp: return "按 G 或点工具栏按钮显示、隐藏。2 列 × 2 行就是中心十字线。参考线只画在屏幕上，不会出现在复制的文件里。"
         case .copyFailed: return "复制失败：%@"
         case .copySameFolder: return "目标文件夹就是照片所在的文件夹，请在设置中选择其他文件夹。"
         case .nothingToCopy: return "没有可复制的照片"

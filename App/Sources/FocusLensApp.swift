@@ -1,4 +1,5 @@
 import AppKit
+import FocusLensKit
 import SwiftUI
 
 @main
@@ -66,6 +67,12 @@ struct FocusLensApp: App {
                     Text(lang.text(.setPhotoChangeFocus)).tag(PhotoChangeZoom.focus)
                 }
                 Toggle(lang.text(.showHDR), isOn: $model.showHDR).keyboardShortcut("r", modifiers: [])
+                Toggle(lang.text(.guides), isOn: $settings.showGuides).keyboardShortcut("g", modifiers: [])
+                Picker(lang.text(.guideKind), selection: Binding(get: { settings.guideKind }, set: { settings.chooseGuide($0) })) {
+                    Text(lang.text(.guideThirds)).tag(GuideLines.Kind.thirds)
+                    Text(lang.text(.guideGrid)).tag(GuideLines.Kind.grid)
+                    Text(lang.text(.guideDiagonals)).tag(GuideLines.Kind.diagonals)
+                }
                 Divider()
                 Toggle(lang.text(.toggleInfo), isOn: $settings.showPanel).keyboardShortcut("i")
                 Toggle(lang.text(.toggleFilmstrip), isOn: $settings.showFilmstrip).keyboardShortcut("t")

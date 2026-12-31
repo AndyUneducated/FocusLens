@@ -21,7 +21,6 @@ struct SettingsView: View {
 
     private func photos(_ lang: AppLanguage) -> some View {
         @Bindable var settings = model.settings
-        @Bindable var model = model
         return Form {
             Section {
                 Toggle(lang.text(.setMergePairs), isOn: $settings.mergePairs)
@@ -32,9 +31,6 @@ struct SettingsView: View {
                 .disabled(!settings.mergePairs)
             } footer: {
                 Text(lang.text(.setMergePairsHelp)).font(.callout).foregroundStyle(.secondary)
-            }
-            Section {
-                Toggle(lang.text(.showHDR), isOn: $model.showHDR)
             }
         }
         .formStyle(.grouped)
@@ -64,6 +60,33 @@ struct SettingsView: View {
                     Text(lang.text(.setMapStandard)).tag(MapLook.standard)
                 }
                 Button(lang.text(.setResetLayout)) { settings.resetPanelLayout() }
+            }
+            Section {
+                HStack(spacing: 14) {
+                    ForEach(GuideLines.Kind.allCases) { kind in
+                        GuideCard(title: lang.text(kind.title), selected: settings.guideKind == kind,
+                                  lines: GuideLines(kind: kind, columns: settings.guideColumns, rows: settings.guideRows)) {
+                            settings.chooseGuide(kind)
+                        }
+                        .accessibilityIdentifier("guide-\(kind.rawValue)")
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(.vertical, 4)
+                LabeledContent(lang.text(.guideGrid)) {
+                    HStack(spacing: 16) {
+                        CountStepper(title: lang.text(.guideColumns), value: settings.guideColumns, id: "guideColumns") {
+                            settings.setGuideGrid(columns: $0)
+                        }
+                        CountStepper(title: lang.text(.guideRows), value: settings.guideRows, id: "guideRows") {
+                            settings.setGuideGrid(rows: $0)
+                        }
+                    }
+                }
+            } header: {
+                Text(lang.text(.guides))
+            } footer: {
+                Text(lang.text(.setGuidesHelp)).font(.callout).foregroundStyle(.secondary)
             }
             Section(lang.text(.setFilmstripTitle)) {
                 HStack(spacing: 14) {
@@ -140,6 +163,79 @@ struct SettingsView: View {
             }
         }
         .formStyle(.grouped)
+    }
+}
+
+extension GuideLines.Kind {
+    var title: L {
+        switch self {
+        case .thirds: return .guideThirds
+        case .grid: return .guideGrid
+        case .diagonals: return .guideDiagonals
+        }
+    }
+}
+
+/// One kind of guide, drawn over a small photo, with its name below.
+private struct GuideCard: View {
+    let title: String
+    let selected: Bool
+    let lines: GuideLines
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 6) {
+                LinearGradient(colors: [Color(red: 0.20, green: 0.26, blue: 0.48), Color(red: 0.80, green: 0.52, blue: 0.36)],
+                               startPoint: .top, endPoint: .bottom)
+                    .overlay {
+                        GeometryReader { geo in
+                            Path { p in
+                                for s in lines.segments {
+                                    p.move(to: CGPoint(x: s.from.x * geo.size.width, y: s.from.y * geo.size.height))
+                                    p.addLine(to: CGPoint(x: s.to.x * geo.size.width, y: s.to.y * geo.size.height))
+                                }
+                            }
+                            .stroke(Color.white.opacity(0.9), lineWidth: 1)
+                        }
+                    }
+                    .frame(width: 124, height: 78)
+                    .clipShape(RoundedRectangle(cornerRadius: 7))
+                    .overlay(RoundedRectangle(cornerRadius: 7)
+                        .strokeBorder(selected ? Color.accentColor : Color.white.opacity(0.18), lineWidth: selected ? 2.5 : 1))
+                Text(title)
+                    .font(.system(size: 12, weight: selected ? .semibold : .regular))
+                    .foregroundStyle(selected ? Color.primary : Color.secondary)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// A number with a minus and a plus button: quicker to nudge than a text field, and it cannot
+/// hold a value out of range.
+private struct CountStepper: View {
+    let title: String
+    let value: Int
+    let id: String
+    let change: (Int) -> Void
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(title).foregroundStyle(.secondary)
+            Button { change(value - 1) } label: { Image(systemName: "minus").frame(width: 12, height: 12) }
+                .disabled(value <= GuideLines.divisions.lowerBound)
+                .accessibilityIdentifier("\(id)-minus")
+            Text("\(value)").font(.body.monospacedDigit().weight(.medium)).frame(width: 24)
+                .accessibilityIdentifier(id)
+            Button { change(value + 1) } label: { Image(systemName: "plus").frame(width: 12, height: 12) }
+                .disabled(value >= GuideLines.divisions.upperBound)
+                .accessibilityIdentifier("\(id)-plus")
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
     }
 }
 

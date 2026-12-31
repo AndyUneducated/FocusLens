@@ -334,11 +334,24 @@ Made by the implementer, open to change:
 ### Toolbar and Settings
 
 The toolbar switches are icons in three groups: focus (focus point, sharp areas, soft areas),
-exposure (highlights, shadows) and display (zoom, HDR). The zoom button shows the zoom on screen
+exposure (highlights, shadows) and display (guide lines, zoom, HDR). The zoom button shows the zoom on screen
 and opens a slider from fit to 800%, presets, and what the zoom does when the photo changes.
 Names and keys appear on hover. Settings
 is four short pages (Photos, Interface, Controls, General) instead of one long form; where the
 info panel sits and whether the filmstrip shows are chosen from small drawings of the window.
+
+Guide lines are one switch (`G`) with a small menu beside it for the kind. There are three kinds,
+one at a time: rule of thirds, equal parts, diagonals. A centre cross is not a fourth kind because
+it is equal parts at 2 by 2; thirds is equal parts at 3 by 3 too, but it is the one people reach
+for, so it keeps its own entry. Columns and rows are set apart, 2 to 20, with minus and plus
+buttons in Settings › Interface, where each kind is drawn on a small photo; choosing a kind or
+changing a count shows the guides, since that is what the change is for. The lines are positions
+on the photo (`GuideLines` in the kit returns them as fractions), drawn by the canvas over the
+photo's rectangle at a constant hairline width and snapped to device pixels, so they sit on the
+same parts of the picture at any zoom. They are screen-only and never reach a copied file.
+
+An option has one home. HDR on/off lives in the toolbar and on `R`, so it is not repeated in the
+Settings window.
 
 ## Testing strategy
 

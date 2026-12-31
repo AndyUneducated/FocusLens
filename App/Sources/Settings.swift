@@ -88,6 +88,11 @@ final class Settings {
     /// Ask before moving a photo to the Trash.
     var confirmDelete: Bool { didSet { defaults.set(confirmDelete, forKey: "confirmDelete") } }
     var photoChangeZoom: PhotoChangeZoom { didSet { defaults.set(photoChangeZoom.rawValue, forKey: "photoChangeZoom") } }
+    /// Composition guides over the photo: whether they show, which kind, and the grid's parts.
+    var showGuides: Bool { didSet { defaults.set(showGuides, forKey: "showGuides") } }
+    var guideKind: GuideLines.Kind { didSet { defaults.set(guideKind.rawValue, forKey: "guideKind") } }
+    var guideColumns: Int { didSet { defaults.set(guideColumns, forKey: "guideColumns") } }
+    var guideRows: Int { didSet { defaults.set(guideRows, forKey: "guideRows") } }
     /// The Settings page in front; not remembered between launches.
     var settingsTab: SettingsTab = .photos
     var pairDisplay: PairDisplay { didSet { defaults.set(pairDisplay.rawValue, forKey: "pairDisplay"); if pairDisplay != oldValue { onGroupingChange?() } } }
@@ -116,6 +121,10 @@ final class Settings {
         copyFiles = PairFiles(rawValue: defaults.string(forKey: "copyFiles") ?? "") ?? .both
         confirmDelete = defaults.object(forKey: "confirmDelete") as? Bool ?? true
         photoChangeZoom = PhotoChangeZoom(rawValue: defaults.string(forKey: "photoChangeZoom") ?? "") ?? .fit
+        showGuides = defaults.object(forKey: "showGuides") as? Bool ?? false
+        guideKind = GuideLines.Kind(rawValue: defaults.string(forKey: "guideKind") ?? "") ?? .thirds
+        guideColumns = GuideLines.clamp(defaults.object(forKey: "guideColumns") as? Int ?? 4)
+        guideRows = GuideLines.clamp(defaults.object(forKey: "guideRows") as? Int ?? 4)
         pairDisplay = PairDisplay(rawValue: defaults.string(forKey: "pairDisplay") ?? "") ?? .raw
         mapLook = MapLook(rawValue: defaults.string(forKey: "mapLook") ?? "") ?? .satellite
         language = AppLanguage(rawValue: defaults.string(forKey: "language") ?? "") ?? .system
@@ -137,6 +146,22 @@ final class Settings {
         } else {
             floatingPanelOffset = .zero
         }
+    }
+
+    /// The guides as chosen, whether or not they are showing.
+    var guideLines: GuideLines { GuideLines(kind: guideKind, columns: guideColumns, rows: guideRows) }
+
+    /// Picks a kind of guide and shows it: choosing one is asking to see it.
+    func chooseGuide(_ kind: GuideLines.Kind) {
+        guideKind = kind
+        showGuides = true
+    }
+
+    /// Sets the grid's parts. Changing them means the grid is wanted, so it is selected and shown.
+    func setGuideGrid(columns: Int? = nil, rows: Int? = nil) {
+        if let columns { guideColumns = GuideLines.clamp(columns) }
+        if let rows { guideRows = GuideLines.clamp(rows) }
+        chooseGuide(.grid)
     }
 
     var copyDestination: URL { URL(fileURLWithPath: copyDestinationPath, isDirectory: true) }

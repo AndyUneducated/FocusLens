@@ -21,6 +21,8 @@ struct CanvasContent {
     var zoomCommand: ZoomCommand?
     /// What happens to the zoom when another photo comes on screen.
     var photoChangeZoom: PhotoChangeZoom = .fit
+    /// Composition guides to draw over the photo; `nil` draws none.
+    var guides: GuideLines?
 }
 
 /// A zoom the app asks the canvas for (toolbar, menu, slider). The canvas alone holds the zoom
@@ -113,6 +115,10 @@ final class CanvasView: NSView {
     private let shadowLayer = CALayer()
     private let focusLayer = CAShapeLayer()
     private let focusShadowLayer = CAShapeLayer()
+    private let guideLayer = CAShapeLayer()
+    private let guideShadowLayer = CAShapeLayer()
+    /// Where the guide lines were last drawn, in view coordinates, for tests.
+    private(set) var guideSegments: [GuideLines.Segment] = []
 
     private var content = CanvasContent(pixelSize: .zero)
     /// Screen points per photo pixel. `nil` means "fit the window".
@@ -145,6 +151,13 @@ final class CanvasView: NSView {
         focusLayer.strokeColor = NSColor(red: 0.30, green: 0.95, blue: 0.60, alpha: 1).cgColor
         layer?.addSublayer(focusShadowLayer)
         layer?.addSublayer(focusLayer)
+        // Guides go on top of everything: white with a dark edge, so they show on any photo.
+        guideShadowLayer.fillColor = nil
+        guideShadowLayer.strokeColor = NSColor.black.withAlphaComponent(0.40).cgColor
+        guideLayer.fillColor = nil
+        guideLayer.strokeColor = NSColor.white.withAlphaComponent(0.92).cgColor
+        layer?.addSublayer(guideShadowLayer)
+        layer?.addSublayer(guideLayer)
     }
 
     @available(*, unavailable)
@@ -256,6 +269,9 @@ final class CanvasView: NSView {
         guard photoSize.width > 0 else {
             focusLayer.path = nil
             focusShadowLayer.path = nil
+            guideLayer.path = nil
+            guideShadowLayer.path = nil
+            guideSegments = []
             return
         }
         let rect = contentRect
@@ -278,6 +294,7 @@ final class CanvasView: NSView {
         // avoids shimmer until the exact-size copy below replaces the picture.
         imageLayer.minificationFilter = rendition < rect.width * backingScale * 2 ? .linear : .trilinear
         layoutFocus(in: rect)
+        layoutGuides(in: rect)
         CATransaction.commit()
         updateRendition(for: rect)
         reportZoom()
@@ -445,6 +462,45 @@ final class CanvasView: NSView {
         focusShadowLayer.lineDashPattern = focusLayer.lineDashPattern
     }
 
+    /// Draws the guides over the photo's rectangle, so they follow it through zooming and
+    /// panning while staying one hairline thick.
+    private func layoutGuides(in rect: CGRect) {
+        guard let guides = content.guides else {
+            guideLayer.path = nil
+            guideShadowLayer.path = nil
+            guideSegments = []
+            return
+        }
+        let k = backingScale
+        let pixels = max(1, k.rounded())
+        // A straight line is only crisp when its edges fall on device pixel edges: a line an odd
+        // number of pixels thick runs down the middle of a pixel, an even one between two.
+        func snap(_ v: CGFloat) -> CGFloat {
+            pixels.truncatingRemainder(dividingBy: 2) == 1 ? ((v * k).rounded(.down) + 0.5) / k : (v * k).rounded() / k
+        }
+        let path = CGMutablePath()
+        var drawn: [GuideLines.Segment] = []
+        for segment in guides.segments {
+            var a = CGPoint(x: rect.minX + segment.from.x * rect.width, y: rect.minY + segment.from.y * rect.height)
+            var b = CGPoint(x: rect.minX + segment.to.x * rect.width, y: rect.minY + segment.to.y * rect.height)
+            if segment.from.x == segment.to.x {
+                a.x = snap(a.x)
+                b.x = a.x
+            } else if segment.from.y == segment.to.y {
+                a.y = snap(a.y)
+                b.y = a.y
+            }
+            path.move(to: a)
+            path.addLine(to: b)
+            drawn.append(GuideLines.Segment(from: a, to: b))
+        }
+        guideSegments = drawn
+        for (shape, width) in [(guideShadowLayer, pixels + 2), (guideLayer, pixels)] {
+            shape.frame = bounds
+            shape.path = path
+            shape.lineWidth = width / k
+        }
+    }
     // MARK: Zooming
 
     /// Changes the zoom so that the photo point under `anchor` (view coordinates) stays put.

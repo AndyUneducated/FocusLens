@@ -98,6 +98,7 @@ struct ViewerView: View {
         if model.showSoft { c.softOverlay = model.softOverlay }
         if model.showHighlights { c.highlightMask = model.clipping?.highlightMask }
         if model.showShadows { c.shadowMask = model.clipping?.shadowMask }
+        if settings.showGuides { c.guides = settings.guideLines }
         c.zoomCommand = model.zoomCommand
         c.photoChangeZoom = settings.photoChangeZoom
         if let frame = model.metadata?.focus?.frame, model.metadata?.focus?.precision == .exact {
@@ -187,6 +188,7 @@ struct ViewerView: View {
                     OverlayToggle(isOn: $model.showShadows, title: lang.text(.shadows), symbol: "moon", key: "B")
                 }
                 Divider().frame(height: 18)
+                GuideControl()
                 ZoomControl()
                 OverlayToggle(isOn: $model.showHDR, title: "HDR", symbol: nil, key: "R")
             }
@@ -234,6 +236,42 @@ private struct OverlayToggle: View {
         }
         .toggleStyle(.button)
         .help("\(title)  (\(key))")
+    }
+}
+
+/// Guide lines: a switch, and next to it a menu to pick the kind or open their settings.
+private struct GuideControl: View {
+    @Environment(ViewerModel.self) private var model
+    @Environment(\.openSettings) private var openSettings
+
+    var body: some View {
+        @Bindable var settings = model.settings
+        let lang = settings.language
+        let kind = Binding(get: { settings.guideKind }, set: { settings.chooseGuide($0) })
+        HStack(spacing: 0) {
+            OverlayToggle(isOn: $settings.showGuides, title: lang.text(.guides), symbol: "rectangle.split.3x3", key: "G")
+                .accessibilityIdentifier("guidesToggle")
+            Menu {
+                Picker(lang.text(.guides), selection: kind) {
+                    Text(lang.text(.guideThirds)).tag(GuideLines.Kind.thirds)
+                    Text("\(lang.text(.guideGrid))  \(settings.guideColumns) × \(settings.guideRows)").tag(GuideLines.Kind.grid)
+                    Text(lang.text(.guideDiagonals)).tag(GuideLines.Kind.diagonals)
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
+                Divider()
+                Button(lang.text(.guideSettings)) {
+                    settings.settingsTab = .interface
+                    openSettings()
+                }
+            } label: {
+                Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold))
+            }
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help(lang.text(.guides))
+            .accessibilityIdentifier("guidesMenu")
+        }
     }
 }
 

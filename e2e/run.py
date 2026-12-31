@@ -644,6 +644,55 @@ def _report(label, state):
           f"  worst UI hitch {m['worstMainThreadStallMs']:4.0f} ms  hitches >50 ms: {m['stallsOver50ms']}")
 
 
+def scenario_guides():
+    """Guide lines: thirds, equal parts and diagonals sit on the photo, follow zoom and the next photo, and G toggles them."""
+    snap = lambda label: {"state": label}
+    s = run("guides", [
+        WINDOW, {"open": sample("DSC01502.HIF")}, {"wait": True}, {"sleep": 0.3}, snap("off"),
+        {"key": "g"}, {"sleep": 0.3}, snap("thirds"), {"snapshot": "guides-thirds"},
+        {"setting": {"guideColumns": 6}}, {"setting": {"guideRows": 4}}, {"sleep": 0.3}, snap("grid"), {"snapshot": "guides-grid"},
+        {"setting": {"guideColumns": 99}}, {"setting": {"guideRows": 0}}, {"sleep": 0.2}, snap("clamped"),
+        {"setting": {"guideColumns": 2}}, {"setting": {"guideRows": 2}}, {"sleep": 0.2}, snap("cross"),
+        {"setting": {"guideKind": "diagonals"}}, {"sleep": 0.3}, snap("diagonals"), {"snapshot": "guides-diagonals"},
+        {"setting": {"guideKind": "thirds"}}, {"zoom": 250}, {"wait": True}, {"sleep": 0.4}, snap("zoomed"),
+        {"zoom": "fit"}, {"wait": True}, {"action": "next"}, {"wait": True}, {"sleep": 0.4}, snap("next"),
+        {"key": "g"}, {"sleep": 0.3}, snap("offAgain"),
+    ])
+    if not s:
+        return
+
+    def on_photo(state, expected):
+        """Every line starts and ends on the photo's edge, at the fractions `expected` gives."""
+        g = state["guides"]
+        x, y, w, h = g["photoRect"]
+        got = sorted((round((a - x) / w, 2), round((b - y) / h, 2), round((c - x) / w, 2), round((d - y) / h, 2)) for a, b, c, d in g["lines"])
+        return got == sorted(expected), got
+
+    def grid(columns, rows):
+        return [(round(i / columns, 2), 0.0, round(i / columns, 2), 1.0) for i in range(1, columns)] + \
+               [(0.0, round(i / rows, 2), 1.0, round(i / rows, 2)) for i in range(1, rows)]
+
+    check(not s["off"]["guides"]["shown"] and s["off"]["guides"]["lines"] == [], "no guide lines until they are asked for")
+    ok, got = on_photo(s["thirds"], grid(3, 3))
+    check(s["thirds"]["guides"]["shown"] and ok, f"G shows the rule of thirds on the photo's thirds ({got})")
+    ok, got = on_photo(s["grid"], grid(6, 4))
+    check(s["grid"]["guides"]["kind"] == "grid" and ok, f"setting 6 columns by 4 rows switches to equal parts and draws them ({len(got)} lines)")
+    c = s["clamped"]["guides"]
+    check((c["columns"], c["rows"]) == (20, 2), f"parts stay between 2 and 20 ({c['columns']} x {c['rows']})")
+    ok, got = on_photo(s["cross"], grid(2, 2))
+    check(ok, f"2 by 2 is a centre cross ({got})")
+    ok, got = on_photo(s["diagonals"], [(0.0, 0.0, 1.0, 1.0), (0.0, 1.0, 1.0, 0.0)])
+    check(ok, f"diagonals run corner to corner ({got})")
+    z = s["zoomed"]
+    ok, got = on_photo(z, grid(3, 3))
+    check(round(z["zoom"]["percent"]) == 250 and z["guides"]["photoRect"][2] > 1440 and ok,
+          f"zoomed to 250 % the lines are still on the photo's thirds, not the window's ({got})")
+    n = s["next"]
+    ok, got = on_photo(n, grid(3, 3))
+    check(n["title"] != s["thirds"]["title"] and n["guides"]["shown"] and ok, "the guides stay on for the next photo and fit its shape")
+    check(not s["offAgain"]["guides"]["shown"] and s["offAgain"]["guides"]["lines"] == [], "G hides them again")
+
+
 def scenario_scale():
     """Scale: launch time, a 1500-photo folder, and holding the arrow key through 60 MP pairs."""
     demo = os.path.join(OUT, "demo", "DEMO_0001.HEIC")
@@ -732,6 +781,7 @@ SCENARIOS = {
     "scroll": scenario_scroll,
     "zoom": scenario_zoom,
     "delete": scenario_delete,
+    "guides": scenario_guides,
     "browse": scenario_browse,
     "speed": scenario_speed,
     "keyboard": scenario_keyboard,
